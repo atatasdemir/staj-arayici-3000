@@ -428,6 +428,72 @@ class Database:
             ]
         return item
 
+    def get_running_run(self) -> dict | None:
+        """Newest run still marked 'running' (single-scrape guard for the UI)."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM scrape_runs WHERE status = 'running' "
+                "ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_scrape_run(
+        self, run_id: int, *, status: str | None = None, finished_at: str | None = None
+    ) -> bool:
+        """Update run status/finish time; returns False when the run is missing."""
+        sets: list[str] = []
+        params: list = []
+        if status is not None:
+            sets.append("status = ?")
+            params.append(status)
+        if finished_at is not None:
+            sets.append("finished_at = ?")
+            params.append(finished_at)
+        if not sets:
+            return self.get_scrape_run(run_id) is not None
+        params.append(run_id)
+        with self.connection() as conn:
+            cursor = conn.execute(
+                f"UPDATE scrape_runs SET {', '.join(sets)} WHERE id = ?", params
+            )
+            return cursor.rowcount > 0
+
+    def update_scrape_source(
+        self,
+        run_id: int,
+        source: str,
+        *,
+        status: str | None = None,
+        listings_found: int | None = None,
+        error: str | None = None,
+        started_at: str | None = None,
+        finished_at: str | None = None,
+    ) -> bool:
+        """Update the per-source row created at 'running' time (live progress)."""
+        sets: list[str] = []
+        params: list = []
+        for column, value in (
+            ("status", status),
+            ("listings_found", listings_found),
+            ("error", error),
+            ("started_at", started_at),
+            ("finished_at", finished_at),
+        ):
+            if value is not None:
+                sets.append(f"{column} = ?")
+                params.append(value)
+        if not sets:
+            return False
+        params.extend([run_id, source])
+        with self.connection() as conn:
+            cursor = conn.execute(
+                f"UPDATE scrape_sources SET {', '.join(sets)} "
+                "WHERE run_id = ? AND source = ?",
+                params,
+            )
+            return cursor.rowcount > 0
+
+
     def last_successful_scrape(self) -> str | None:
         """finished_at of the newest 'success' run (drives catch-up + UI display)."""
         with self.connection() as conn:

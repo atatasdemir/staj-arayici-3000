@@ -1,7 +1,10 @@
-"""Command line entry point: `python -m internhunt [serve]`.
+"""Command line entry point: `python -m internhunt [serve|scrape|seed-demo]`.
 
-Milestone 2 adds the `scrape` subcommand (the single entry point for all
-scraping; the web UI launches it as a separate subprocess).
+- `serve`   run the web UI + JSON API (default when no command is given).
+- `scrape`  THE single scraping entry point; the web "Scrape now" button
+             launches this command as a separate subprocess and watches SQLite.
+- `seed-demo`  manually insert the milestone-1 demo data (development only;
+             fresh databases stay clean by default - config seed_demo_data).
 """
 
 from __future__ import annotations
@@ -10,7 +13,7 @@ import argparse
 import sys
 
 
-def main() -> None:
+def _reconfigure_streams() -> None:
     # Windows consoles often use legacy codepages (cp1252); never let a stray
     # non-ASCII character crash the server on startup.
     for stream in (sys.stdout, sys.stderr):
@@ -19,6 +22,8 @@ def main() -> None:
         except (AttributeError, ValueError):  # pragma: no cover
             pass
 
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="internhunt",
         description="InternHunt - personal internship finder",
@@ -31,7 +36,89 @@ def main() -> None:
     serve.add_argument("--host", default=None, help="override config host")
     serve.add_argument("--port", type=int, default=None, help="override config port")
 
+    scrape = subparsers.add_parser(
+        "scrape", help="run enabled source adapters (the single scrape entry point)"
+    )
+    scrape.add_argument(
+        "--source",
+        action="append",
+        dest="sources",
+        metavar="ID",
+        help="only this source (repeatable); runs even if disabled in config",
+    )
+    scrape.add_argument(
+        "--triggered-by",
+        choices=("manual", "scheduled", "startup"),
+        default="manual",
+        help="who started this run (recorded in scrape_runs)",
+    )
+    scrape.add_argument(
+        "--run-id",
+        type=int,
+        default=None,
+        help="reuse a run row the web server already created",
+    )
+
+    subparsers.add_parser(
+        "seed-demo", help="insert demo data into an empty database (development)"
+    )
+    return parser
+
+
+def cmd_scrape(args: argparse.Namespace) -> int:
+    from internhunt.config import load_config
+    from internhunt.scrape import run_scrape
+
+    cfg = load_config()
+    try:
+        run = run_scrape(
+            cfg,
+            sources=args.sources,
+            triggered_by=args.triggered_by,
+            run_id=args.run_id,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    for source in run["sources"]:
+        line = f"  {source['source']}: {source['status']}"
+        if source["listings_found"]:
+            line += f" ({source['listings_found']} listings)"
+        if source["error"]:
+            line += f" - {source['error']}"
+        print(line)
+    print(f"run #{run['id']}: {run['status']}")
+    # Exit codes for schedulers: 0 = ok, 1 = partial, 2 = failed/bad usage.
+    return {"success": 0, "partial": 1}.get(run["status"], 2)
+
+
+def cmd_seed_demo() -> int:
+    from internhunt.config import load_config
+    from internhunt.db import Database
+    from internhunt.fake import seed_demo
+
+    cfg = load_config()
+    db = Database(cfg.db_path)
+    db.init()
+    count = db.count_listings()
+    if count:
+        print(f"error: {cfg.db_path} already contains {count} listings; not seeding")
+        return 1
+    seed_demo(db)
+    print(f"demo data seeded into {cfg.db_path}")
+    return 0
+
+
+def main() -> None:
+    _reconfigure_streams()
+    parser = build_parser()
     args = parser.parse_args()
+
+    if args.command == "scrape":
+        sys.exit(cmd_scrape(args))
+    if args.command == "seed-demo":
+        sys.exit(cmd_seed_demo())
     if args.command not in (None, "serve"):
         parser.error(f"unknown command: {args.command}")
 

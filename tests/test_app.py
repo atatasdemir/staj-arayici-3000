@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 
 # ----------------------------------------------------------------- UI pages
 
@@ -101,7 +103,17 @@ def test_scrape_page_shows_history_and_errors(client):
     assert "Son başarılı tarama" in response.text
     assert "HTTP 429" in response.text  # demo per-source error log
     assert "Şimdi tara" in response.text
-    assert "<button type=\"button\" disabled>" in response.text  # wired in milestone 2
+    assert 'id="scrape-panel"' in response.text
+    assert 'hx-post="/scrape"' in response.text  # wired to the CLI subprocess
+    # No run is active: the panel must not poll.
+    assert 'hx-trigger="every 3s"' not in response.text
+
+
+def test_scrape_refresh_returns_panel_fragment(client):
+    response = client.get("/scrape/refresh")
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert 'id="scrape-panel"' in response.text
 
 
 def test_settings_page_shows_effective_config(client):
@@ -177,9 +189,96 @@ def test_api_scrape_runs(client):
     assert client.get("/api/scrape/runs/99999").status_code == 404
 
 
-def test_api_scrape_start_is_not_implemented_yet(client):
+def test_api_scrape_start_requires_enabled_source(client):
+    # conftest config has no enabled source with an adapter -> 422, no new run.
+    before = {run["id"] for run in client.get("/api/scrape/runs").json()}
     response = client.post("/api/scrape")
-    assert response.status_code == 501
+    assert response.status_code == 422
+    after = {run["id"] for run in client.get("/api/scrape/runs").json()}
+    assert after == before  # nothing was recorded or spawned
+
+
+def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
+    """POST /api/scrape creates a run row and launches the CLI (never in-process)."""
+    from fastapi.testclient import TestClient
+
+    from internhunt.app import create_app
+
+    cfg = replace(config, sources={"youthall": True})
+    spawned: list[tuple[int, str]] = []
+
+    def fake_spawn(run_id: int, triggered_by: str = "manual") -> int:
+        spawned.append((run_id, triggered_by))
+        return 4242
+
+    monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", fake_spawn)
+
+    with TestClient(create_app(cfg)) as scrape_client:
+        response = scrape_client.post("/api/scrape")
+        assert response.status_code == 202
+        data = response.json()
+        assert data["status"] == "running"
+        run_id = data["run_id"]
+        assert spawned == [(run_id, "manual")]
+
+        run = scrape_client.get(f"/api/scrape/runs/{run_id}").json()
+        assert run["status"] == "running"
+        assert any("pid 4242" in log["message"] for log in run["logs"])
+
+        # A second start while one is running -> 409 with the active run id.
+        again = scrape_client.post("/api/scrape")
+        assert again.status_code == 409
+        assert again.json()["detail"]["run_id"] == run_id
+        assert spawned == [(run_id, "manual")]  # no second subprocess
+
+
+def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
+    """'Scrape now' returns the panel in running state with 3s HTMX polling."""
+    from fastapi.testclient import TestClient
+
+    from internhunt.app import create_app
+
+    cfg = replace(config, sources={"youthall": True})
+    monkeypatch.setattr(
+        "internhunt.scrape.spawn_scrape_process",
+        lambda run_id, triggered_by="manual": 777,
+    )
+
+    with TestClient(create_app(cfg)) as scrape_client:
+        response = scrape_client.post(
+            "/scrape", headers={"HX-Request": "true"}
+        )
+        assert response.status_code == 200
+        assert 'id="scrape-panel"' in response.text
+        assert 'hx-trigger="every 3s"' in response.text  # polling while running
+        assert "badge-run-running" in response.text
+        assert "pid 777" in response.text
+
+        # The refresh endpoint serves the same live panel.
+        refresh = scrape_client.get("/scrape/refresh")
+        assert refresh.status_code == 200
+        assert 'hx-trigger="every 3s"' in refresh.text
+
+
+def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from internhunt.app import create_app
+
+    cfg = replace(config, sources={"youthall": True})
+
+    def boom(run_id: int, triggered_by: str = "manual") -> int:
+        raise OSError("cannot fork")
+
+    monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", boom)
+
+    with TestClient(create_app(cfg)) as scrape_client:
+        response = scrape_client.post("/api/scrape")
+        assert response.status_code == 500
+        assert "cannot fork" in response.json()["detail"]
+        # The run row must not stay 'running' forever.
+        runs = scrape_client.get("/api/scrape/runs").json()
+        assert runs[0]["status"] == "failed"
 
 
 def test_api_config_redacts_password(client):

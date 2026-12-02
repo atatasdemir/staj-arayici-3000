@@ -16,6 +16,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import Response as RawResponse
 
 from internhunt.db import Database
+from internhunt.scrape import (
+    NoRunnableSources,
+    ScrapeConflict,
+    SpawnFailure,
+    start_scrape_via_subprocess,
+)
 from internhunt.schemas import (
     ConfigOut,
     HealthOut,
@@ -23,6 +29,7 @@ from internhunt.schemas import (
     ListingOut,
     ListingPatch,
     ScrapeRunOut,
+    ScrapeStartOut,
     StatusLiteral,
 )
 
@@ -154,18 +161,37 @@ def api_scrape_run(request: Request, run_id: int) -> dict:
     return run
 
 
-@api_router.post("/scrape", status_code=501, tags=["scrape"])
-def api_start_scrape() -> None:
-    """Start a scrape run.
+@api_router.post(
+    "/scrape",
+    status_code=202,
+    response_model=ScrapeStartOut,
+    tags=["scrape"],
+)
+def api_start_scrape(request: Request) -> dict:
+    """Start a scrape run and return immediately (202 Accepted).
 
-    Not implemented yet: scraping lands in milestone 2 and always runs as a
-    separate process (`python -m internhunt scrape`), never inside the web
-    server. This contract exists so clients can rely on the endpoint shape.
+    The run executes as a **separate process** (`python -m internhunt scrape`)
+    - never inside the web server. Progress and logs are written to SQLite:
+    poll GET /api/scrape/runs/{run_id} (or GET /api/scrape/runs) until
+    `status` leaves "running". 409 when a run is already active, 422 when no
+    enabled source has an adapter.
     """
-    raise HTTPException(
-        status_code=501,
-        detail="scraping arrives in milestone 2 (python -m internhunt scrape)",
-    )
+    try:
+        run_id = start_scrape_via_subprocess(
+            _db(request), request.app.state.config, triggered_by="manual"
+        )
+    except ScrapeConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "run_id": exc.run_id},
+        ) from exc
+    except NoRunnableSources as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SpawnFailure as exc:
+        raise HTTPException(
+            status_code=500, detail=f"could not start scrape subprocess: {exc}"
+        ) from exc
+    return {"run_id": run_id, "status": "running"}
 
 
 # ----------------------------------------------------------------------- system

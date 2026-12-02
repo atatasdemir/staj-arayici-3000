@@ -77,6 +77,13 @@ class ScrapeRunOut(BaseModel):
     logs: list[ScrapeLogOut] = []
 
 
+class ScrapeStartOut(BaseModel):
+    """POST /api/scrape response: the run row to poll for progress."""
+
+    run_id: int
+    status: str = "running"
+
+
 class ConfigOut(BaseModel):
     """Effective configuration. The password itself is never exposed."""
 

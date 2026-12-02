@@ -111,7 +111,9 @@ def default_config() -> Config:
         sources=dict(DEFAULT_SOURCES),
         youthside_slugs=["anadolu-isuzu"],
         watchers=[],
-        seed_demo_data=True,
+        # Fresh databases stay clean; dev data via `python -m internhunt seed-demo`
+        # or INTERNHUNT_SEED_DEMO_DATA=1.
+        seed_demo_data=False,
         config_path=None,
     )
 

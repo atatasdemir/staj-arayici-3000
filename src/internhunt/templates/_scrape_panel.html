@@ -1,0 +1,95 @@
+<div id="scrape-panel"
+  {% if running %}hx-get="/scrape/refresh" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <article>
+    <header><strong>Son başarılı tarama</strong></header>
+    <p>{{ last_success or "Henüz başarılı tarama yok." }}</p>
+    {% if message %}<p class="error">{{ message }}</p>{% endif %}
+    <button type="button"
+      hx-post="/scrape" hx-target="#scrape-panel" hx-swap="outerHTML"
+      {% if running %}disabled{% endif %}>Şimdi tara</button>
+    <p class="meta">
+      Tarama, web sunucusundan <strong>ayrı bir süreç</strong> olarak çalışır
+      (<code>python -m internhunt scrape</code>) — Playwright asla web sunucusunun
+      içinde çalışmaz. İlerleme ve günlükler SQLite'a yazılır; çalışan bir tarama
+      varken bu panel 3 saniyede bir kendini yeniler.
+    </p>
+    {% if running %}
+    <p>
+      <span class="badge badge-run-running">çalışıyor</span>
+      Çalışma #{{ running.id }} · {{ running.started_at[:16] | replace('T', ' ') }}
+      başladı ({{ running.triggered_by }})
+    </p>
+    {% if running.sources %}
+    <table>
+      <thead>
+        <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
+      </thead>
+      <tbody>
+        {% for s in running.sources %}
+        <tr>
+          <td>{{ source_labels.get(s.source, s.source) }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.listings_found }}</td>
+          <td class="error">{{ s.error }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if running.logs %}
+    <ul class="logs">
+      {% for log in running.logs[-5:] %}
+      <li class="log-{{ log.level }}">
+        <span class="log-level">[{{ log.level }}]</span>
+        {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
+        {{ log.message }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% endif %}
+  </article>
+
+  <article>
+    <header><strong>Çalışma geçmişi</strong></header>
+    {% if not runs %}
+    <p class="empty">Henüz çalışma yok.</p>
+    {% endif %}
+    {% for run in runs %}
+    <details {% if loop.first %}open{% endif %}>
+      <summary>
+        #{{ run.id }} · {{ run.triggered_by }}
+        · <span class="badge badge-run-{{ run.status }}">{{ run.status }}</span>
+        · {{ run.started_at[:16] | replace('T', ' ') }}
+        {% if run.finished_at %} → {{ run.finished_at[11:16] }}{% endif %}
+      </summary>
+      <table>
+        <thead>
+          <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
+        </thead>
+        <tbody>
+          {% for s in run.sources %}
+          <tr>
+            <td>{{ source_labels.get(s.source, s.source) }}</td>
+            <td>{{ s.status }}</td>
+            <td>{{ s.listings_found }}</td>
+            <td class="error">{{ s.error }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if run.logs %}
+      <ul class="logs">
+        {% for log in run.logs %}
+        <li class="log-{{ log.level }}">
+          <span class="log-level">[{{ log.level }}]</span>
+          {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
+          {{ log.message }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </details>
+    {% endfor %}
+  </article>
+</div>

@@ -12,12 +12,17 @@ uv run pytest tests/test_db.py           # one test file
 uv run pytest tests/test_db.py::test_init_creates_schema_with_wal   # one test
 uv run python -m internhunt serve        # web UI + API on config host/port (default 127.0.0.1:8000)
 uv run python -m internhunt serve --port 8123
+uv run python -m internhunt scrape       # run enabled source adapters (the single scrape entry point)
+uv run python -m internhunt scrape --source youthall   # one source, overrides config enablement
+uv run python -m internhunt seed-demo    # insert demo data into an EMPTY db (development only)
 uv build                                 # wheel/sdist — templates/static ship inside the package
 ```
 
+- Scrape exit codes: `0` success, `1` partial (some source failed), `2` failed/bad usage.
 - One-off config overrides: `$env:INTERNHUNT_PORT="9000"; uv run python -m internhunt serve`
 - API docs at `/docs`, OpenAPI at `/openapi.json`.
-- First run creates `data/internhunt.db` (gitignored) and seeds demo data.
+- First run creates `data/internhunt.db` (gitignored) **empty** — demo seeding is
+  off by default (`seed_demo_data`, or `INTERNHUNT_SEED_DEMO_DATA=1`, or `seed-demo`).
 
 ## Hard rules
 
@@ -51,22 +56,24 @@ uv build                                 # wheel/sdist — templates/static ship
 ├── .gitattributes           # forces LF everywhere (.bat/.cmd -> CRLF)
 ├── data/                    # SQLite DB (gitignored, created on first run)
 ├── src/internhunt/
-│   ├── __main__.py          # CLI: `serve` (the `scrape` command arrives in M2)
+│   ├── __main__.py          # CLI: `serve`, `scrape` (single entry point), `seed-demo`
 │   ├── config.py            # defaults -> config.yaml -> env; project_root() resolution
-│   ├── db.py                # Database class, schema, filters, dedupe key
+│   ├── db.py                # Database class, schema, filters, dedupe key, run/source status
+│   ├── scrape.py            # engine: run_scrape, upsert/expire, subprocess spawn
 │   ├── app.py               # create_app() factory + server-rendered UI routes
 │   ├── api.py               # JSON REST under /api (OpenAPI)
 │   ├── schemas.py           # pydantic response/request models
-│   ├── fake.py              # demo listings + demo scrape runs (fresh DB only)
-│   ├── sources/             # SOURCE_LABELS registry; adapters land in M2+
-│   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, settings
+│   ├── fake.py              # demo listings + demo scrape runs (`seed-demo` only)
+│   ├── sources/             # base (interface+HttpClient), youthall adapter, registry
+│   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, settings
 │   └── static/              # pico.min.css, htmx.min.js (vendored), app.css
-└── tests/                   # conftest + test_config, test_db, test_app (45 tests)
+├── tests/                   # conftest + test_config, test_db, test_app, test_youthall, test_scrape (84 tests)
+│   └── fixtures/            # saved youthall.com HTML (search, detail, city panel, empty state)
 ```
 
 ## Milestone 1 gotchas (verified the hard way)
 
-- **Demo seed**: the first DB creation inserts ~14 fake listings, one `page_change` entry, and two demo scrape runs (`triggered_by='demo'`, one with an HTTP 429 error log) so every view has data. Set `seed_demo_data: false` in `config.yaml` once real scrapers land (M2). Demo contacts use the reserved `example.com` domain.
+- **Demo seed**: `python -m internhunt seed-demo` (or `seed_demo_data`/`INTERNHUNT_SEED_DEMO_DATA`) inserts ~14 fake listings, one `page_change` entry, and two demo scrape runs (`triggered_by='demo'`, one with an HTTP 429 error log) so every view has data — it refuses to run on a non-empty DB. Fresh DBs stay **empty** now that real scrapers exist. Demo contacts use the reserved `example.com` domain.
 - **Form parsing needs `python-multipart`** (already a dependency) — `await request.form()` crashes without it; the failure shows up as an `AssertionError` deep in starlette, not an import error.
 - **One SQLite connection per request**: FastAPI runs sync handlers in a worker thread, so never hold a shared `sqlite3.Connection` on `app.state`; use `Database.connection()` (WAL + `busy_timeout` are set there).
 - **Windows console codepages**: non-ASCII in `print()` can crash startup (cp1252 can't encode `→`). `__main__.py` reconfigures stdout/stderr with `errors="replace"`; keep new console output ASCII-safe.
@@ -74,11 +81,24 @@ uv build                                 # wheel/sdist — templates/static ship
 - **HTMX pattern**: mutations POST to UI routes that return fresh partials; `#listing-list` and `#detail-content` re-fetch via the `listingsChanged` body event. API `PATCH /api/listings/{id}` also sends `HX-Trigger: listingsChanged`.
 - Template context gets `status_labels`, `source_labels`, and `config` as Jinja globals (registered in `app.py`).
 
+## Milestone 2 gotchas (verified the hard way)
+
+- **Youthall ToS vs robots.txt**: robots.txt allows the jobs pages, but the user agreement §14.4 prohibits "collecting data by means of bots, scrapers or similar automated tools" (§11.6 bulk extraction too). Per the hard rule (check terms before enabling) and the user's decision, the adapter is **implemented but ships disabled** in `config.yaml` (and `DEFAULT_SOURCES["youthall"] = False`, so even a missing config.yaml cannot enable it). Enabling it is a knowing act; document any future adapter's ToS status here the same way.
+- **Data comes from JSON-LD, presentation from the card**: detail pages embed schema.org `JobPosting` (title, HTML description, `datePosted`, `validThrough`, `employmentType`, `hiringOrganization.sameAs` → company site, `jobLocation`). Search cards (`div.jobs > a` inside `#internshipsGrid`) supply the display location (keeps `dedupe_key` stable), the readable employment label (`fa-briefcase` tag), the company as logo-alt fallback, and a snippet when the detail fetch fails. Merge rules live in `_merge()` in `youthall.py`.
+- **City ids are parsed, never guessed**: the filter panel's `city[]` inputs (numeric id + Turkish label) are read from the first search response; configured cities are NFKD-folded to match (`İstanbul` ↔ `Istanbul`). The first keyword is then re-fetched **with** `city[]` (the map is only known after that first response). If the panel cannot be parsed: log a warning and search unfiltered — broader results beat none.
+- **Zero results across every keyword raises `SourceError`** (source recorded as failed): it means a DOM change, a block, or absurdly narrow filters — a silent "success, 0 listings" would hide breakage. Individual detail failures degrade to card data with a warning instead (never lose a card).
+- **Contacts**: youthall listings expose no e-mail/phone in the job text — extraction runs only over the JSON-LD description and returns empty strings. Never widen the scan to the whole page (site footer e-mails would leak in) and never invent values.
+- **Subprocess contract**: the API/UI creates the `scrape_runs` row first (`status='running'`) and spawns `sys.executable -m internhunt scrape --run-id N --triggered-by manual` with `cwd=project_root()`, stdout/stderr → `DEVNULL` (progress lives in SQLite), env inherited, and `CREATE_NO_WINDOW` on Windows. A `running` row older than 30 min is marked failed (`fail_stale_runs`) before a new start; a fresh one yields **409** with its `run_id`. No runnable source (enabled + has adapter) → **422** without creating a row.
+- **Expiry rule**: only listings whose *every* source succeeded this run can be judged missing (a failed/skipped source means we don't know). Statuses `applied/interview/rejected` are protected; `kind='page_change'` exempt; seen-again `expired` revives to `new` (a re-listed job must not stay stale). Never delete.
+- **HTMX polling**: the scrape panel renders `hx-get="/scrape/refresh" hx-trigger="every 3s"` **only while a run is running** — an idle panel has no `hx-get` at all (otherwise HTMX's default trigger would fire it on every click). When the polled response returns an idle panel, polling stops by itself.
+- **Adapter registry**: `sources/ADAPTERS` maps id → `"module:Class"` string and is imported lazily (config → sources must stay cycle-free). `run_scrape` skips unknown adapters with a `skipped` row.
+- **Politeness**: `HttpClient` sends a desktop browser UA + `Accept-Language: tr-TR`, sleeps `uniform(delay_min, delay_max)` before every attempt, retries 429/5xx/connect errors 3× with exponential backoff + jitter (honors `Retry-After`, capped 60 s), and treats other 4xx as immediate `SourceError`. `sleep`/`rng`/`transport` are injectable — tests use `httpx.MockTransport` with committed fixtures and zero network.
+
 ## Sources
 
 | Adapter (M2+) | Notes |
 |---|---|
-| `sources/youthall.py` | youthall.com |
+| `sources/youthall.py` | youthall.com — **implemented in M2, ships disabled** (ToS prohibits scraping; see gotchas). Server-rendered `/en/jobs/?query=...&type[]=internship&type[]=mt_internship[&city[]=N]`; city ids parsed from the page's filter panel; details from JSON-LD `JobPosting`; apply link `.../apply/`; company site from `hiringOrganization.sameAs`. No contact info exists in these listings — leave empty |
 | `sources/kariyernet.py` | kariyer.net |
 | `sources/linkedin.py` | Public logged-out pages only; add-by-URL fallback |
 | `sources/anbean.py` | anbeankampus.co; skip listings past deadline |
@@ -101,19 +121,19 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 - Listings: filter by source, city, keyword, status, "new only", starred; sortable (links preserve filters); card list on mobile; "page changed" entries labeled; CSV export of the current filtered view.
 - Detail: full description, contact fields with copy buttons, "open original" link, status dropdown, notes box.
-- Scrape: last successful scrape time, per-source toggles (read-only until M2), run history with per-source rows + error logs. "Şimdi tara" is disabled until M2.
+- Scrape: last successful scrape time, source list (config enablement + adapter availability), "Şimdi tara" button that spawns the CLI subprocess (422 message when nothing runnable), live run panel polling `/scrape/refresh` every 3 s while running, run history with per-source rows + error logs. Settings toggles are read-only (write-back is milestone 7).
 - Settings: read-only effective config (write-back not implemented yet).
 - Defaults — keywords: "makine mühendisliği stajı", "mechanical engineering intern", "staj", "otomotiv staj", "üretim mühendisliği staj", "tasarım mühendisliği staj". Cities: İstanbul, Kocaeli, Bursa, İzmir, Sakarya, Ankara.
 
 ## Testing
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
-- Future adapter tests must use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe.
+- Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); `httpx.MockTransport` simulates the network in adapter tests.
 
 ## Milestones (stop after each, let the user review)
 
 1. ✅ **Done**: DB layer (WAL, full schema), FastAPI app + OpenAPI, responsive UI with demo data, config handling, tests, PowerShell run instructions.
-2. Scraper CLI + Youthall adapter end to end; web "Scrape now" launches the CLI subprocess.
+2. ✅ **Done**: scraper CLI (`python -m internhunt scrape`, exit codes 0/1/2), `SourceAdapter`/`HttpClient` interface, Youthall adapter (ToS → ships disabled), upsert/dedupe/expiry engine, per-source isolation + SQLite status/logs, `POST /api/scrape` 202/409/422 spawning the CLI subprocess, HTMX live panel, `seed-demo` CLI, fixtures + 84 tests.
 3. kariyer.net adapter.
 4. LinkedIn adapter (public pages + add-by-URL fallback).
 5. Anbean, Kampüsüm (email decoding), Eleman.net adapters + cross-source merging.

@@ -1,7 +1,8 @@
 """FastAPI application: JSON API (/api/*) + server-rendered UI (Jinja2 + HTMX).
 
-The web server never runs Playwright or scrapers — "Scrape now" will launch
-the `python -m internhunt scrape` CLI as a separate subprocess in milestone 2.
+The web server never runs Playwright or scrapers: "Scrape now" launches the
+`python -m internhunt scrape` CLI as a separate subprocess (see scrape.py)
+and streams progress by re-reading SQLite rows.
 """
 
 from __future__ import annotations
@@ -24,7 +25,13 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
-from internhunt.sources import SOURCE_LABELS
+from internhunt.scrape import (
+    NoRunnableSources,
+    ScrapeConflict,
+    SpawnFailure,
+    start_scrape_via_subprocess,
+)
+from internhunt.sources import ADAPTERS, SOURCE_LABELS
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -69,6 +76,27 @@ def _list_context(db: Database, filters: dict) -> dict:
         "filters": filters,
         "sort_links": _sort_links(filters),
         "filter_qs": urlencode({k: v for k, v in filters.items() if v}),
+    }
+
+
+def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None) -> dict:
+    """Context for scrape.html / _scrape_panel.html (live progress included)."""
+    runs = db.list_scrape_runs(limit=20)
+    running = next((run for run in runs if run["status"] == "running"), None)
+    return {
+        "runs": runs,
+        "sources": [
+            {
+                "id": sid,
+                "label": SOURCE_LABELS.get(sid, sid),
+                "enabled": enabled,
+                "has_adapter": sid in ADAPTERS,
+            }
+            for sid, enabled in cfg.sources.items()
+        ],
+        "last_success": db.last_successful_scrape(),
+        "running": running,
+        "message": message,
     }
 
 
@@ -174,17 +202,36 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/scrape", response_class=HTMLResponse, include_in_schema=False)
     def scrape_page(request: Request) -> HTMLResponse:
-        cfg = app.state.config
-        sources = [
-            {"id": sid, "label": SOURCE_LABELS.get(sid, sid), "enabled": enabled}
-            for sid, enabled in cfg.sources.items()
-        ]
-        context = {
-            "runs": app.state.db.list_scrape_runs(limit=20),
-            "sources": sources,
-            "last_success": app.state.db.last_successful_scrape(),
-        }
+        context = _scrape_panel_context(app.state.db, app.state.config)
         return render(request, "scrape.html", context)
+
+    @app.get("/scrape/refresh", response_class=HTMLResponse, include_in_schema=False)
+    def scrape_refresh(request: Request) -> HTMLResponse:
+        """HTMX polling target: the panel fragment (live run progress)."""
+        context = _scrape_panel_context(app.state.db, app.state.config)
+        return render(request, "_scrape_panel.html", context)
+
+    @app.post("/scrape", response_class=HTMLResponse, include_in_schema=False)
+    def scrape_start(request: Request) -> HTMLResponse:
+        """'Scrape now': spawn the CLI subprocess and return the fresh panel."""
+        message: str | None = None
+        try:
+            start_scrape_via_subprocess(
+                app.state.db, app.state.config, triggered_by="manual"
+            )
+        except ScrapeConflict as exc:
+            message = f"Tarama zaten çalışıyor (çalışma #{exc.run_id})."
+        except NoRunnableSources:
+            message = (
+                "Çalıştırılabilir kaynak yok. config.yaml içinde sources "
+                "altından bir kaynak açın (youthall, kullanım şartları nedeniyle "
+                "varsayılan olarak kapalıdır)."
+            )
+        except SpawnFailure as exc:
+            message = f"Alt süreç başlatılamadı: {exc}"
+        context = _scrape_panel_context(app.state.db, app.state.config, message=message)
+        name = "scrape.html" if not _is_htmx(request) else "_scrape_panel.html"
+        return render(request, name, context)
 
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:

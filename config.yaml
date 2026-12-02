@@ -28,16 +28,19 @@ delay_seconds:
   min: 1.5
   max: 4.0
 
-# Sources enabled on the Scrape page (adapters land in later milestones).
+# Sources enabled for scheduled/web scrape runs.
+# youthall ships DISABLED: its user agreement prohibits scraping (§14.4) even
+# though robots.txt allows crawling - enable it knowingly (see AGENTS.md).
+# The rest are false because their adapters arrive in later milestones.
 sources:
   youthall: true
-  kariyernet: true
-  linkedin: true
-  anbean: true
-  kampusum: true
-  eleman: true
-  youthside: true
-  pagewatcher: true
+  kariyernet: false
+  linkedin: false
+  anbean: false
+  kampusum: false
+  eleman: false
+  youthside: false
+  pagewatcher: false
 
 # Youthside/talentpickup company slugs (https://talentpickup.co/<slug>/ilanlar).
 youthside_slugs:
@@ -54,5 +57,6 @@ reminders:
     note: Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.
 
 # Insert demo listings + scrape history when the database file is first created.
-# Turn off once real scrapes run (milestone 2).
-seed_demo_data: true
+# Off by default so real scrapes start clean; for UI development run
+# `uv run python -m internhunt seed-demo` (or set INTERNHUNT_SEED_DEMO_DATA=1).
+seed_demo_data: false
