@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Ayarlar · InternHunt{% endblock %}
+{% block content %}
+<h1>Ayarlar</h1>
+<p class="meta">
+  Salt okunur görünüm: etkin yapılandırma (config.yaml + <code>INTERNHUNT_*</code>
+  ortam değişkenleri). Ayar düzenleme henüz eklenmedi.
+</p>
+
+<article>
+  <header><strong>Arama</strong></header>
+  <h4>Anahtar kelimeler</h4>
+  <ul>
+    {% for keyword in pub.keywords %}<li>{{ keyword }}</li>{% endfor %}
+  </ul>
+  <h4>Şehirler</h4>
+  <ul>
+    {% for city in pub.cities %}<li>{{ city }}</li>{% endfor %}
+  </ul>
+</article>
+
+<article>
+  <header><strong>Hatırlatmalar</strong></header>
+  {% if not pub.reminders %}<p class="meta">Tanımlı hatırlatma yok.</p>{% endif %}
+  <ul>
+    {% for r in pub.reminders %}
+    <li><a href="{{ r.url }}" target="_blank" rel="noopener">{{ r.name }}</a>
+      {% if r.note %}<span class="meta">— {{ r.note }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</article>
+
+<article>
+  <header><strong>Kaynaklar</strong></header>
+  <ul class="source-toggles">
+    {% for sid, enabled in pub.sources.items() %}
+    <li><label><input type="checkbox" {% if enabled %}checked{% endif %} disabled />
+      {{ source_labels.get(sid, sid) }}</label></li>
+    {% endfor %}
+  </ul>
+  <h4>Youthside şirketleri (slug)</h4>
+  <p>{{ pub.youthside_slugs | join(', ') if pub.youthside_slugs else '—' }}</p>
+  <h4>Sayfa izleyici</h4>
+  <p>{{ pub.watchers | length }} giriş — config.yaml'da tanımlı (milestone 6'da tohumlanacak).</p>
+</article>
+
+<article>
+  <header><strong>Sistem</strong></header>
+  <dl>
+    <dt>Veritabanı</dt><dd><code>{{ pub.db_path }}</code></dd>
+    <dt>Yapılandırma dosyası</dt><dd><code>{{ pub.config_path or '(varsayılanlar)' }}</code></dd>
+    <dt>Yakalama eşiği</dt><dd>Son başarılı taramadan {{ pub.catch_up_hours }} saat sonra otomatik tarama</dd>
+    <dt>Arayüz</dt><dd><code>{{ pub.host }}:{{ pub.port }}</code></dd>
+    <dt>Gecikme</dt><dd>{{ pub.delay_seconds.min }}–{{ pub.delay_seconds.max }} s (rastgele)</dd>
+    <dt>Parola</dt><dd>{% if pub.auth_configured %}✓ tanımlı (<code>INTERNHUNT_AUTH_PASSWORD</code>){% else %}yok (yalnızca erişim 127.0.0.1){% endif %}</dd>
+    <dt>Demo veri</dt><dd>{% if pub.seed_demo_data %}açık (yeni veritabanlarında){% else %}kapalı{% endif %}</dd>
+  </dl>
+</article>
+{% endblock %}

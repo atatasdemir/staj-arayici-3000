@@ -1,0 +1,181 @@
+"""Database layer: schema, WAL, listing CRUD/filters, scrape status/log tables."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from internhunt.db import Database, make_dedupe_key, parse_listing_filters, utcnow
+from internhunt.fake import seed_demo
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Database:
+    database = Database(tmp_path / "unit.db")
+    database.init()
+    return database
+
+
+def test_init_creates_schema_with_wal(tmp_path: Path):
+    db = Database(tmp_path / "fresh.db")
+    assert db.init() is True  # newly created
+    assert db.init() is False  # already exists
+    with db.connection() as conn:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+    assert mode == "wal"
+    assert {"listings", "scrape_runs", "scrape_sources", "scrape_logs"} <= tables
+
+
+def test_insert_get_update_listing(db: Database):
+    listing_id = db.insert_listing(
+        {
+            "title": "Makine Staj",
+            "company": "Ford",
+            "location": "Izmir",
+            "sources": ["youthall", "kariyernet"],
+            "source_urls": ["https://example.com/1"],
+            "url": "https://example.com/1",
+            "status": "new",
+        }
+    )
+    listing = db.get_listing(listing_id)
+    assert listing["sources"] == ["youthall", "kariyernet"]
+    assert listing["source_urls"] == ["https://example.com/1"]
+    assert listing["status"] == "new"
+    assert listing["starred"] is False
+    assert listing["dedupe_key"] == "ford|makine staj|izmir"
+    assert listing["first_seen"] and listing["last_seen"]
+
+    updated = db.update_listing(listing_id, status="applied", starred=True, notes="not alındı")
+    assert updated["status"] == "applied"
+    assert updated["starred"] is True
+    assert updated["notes"] == "not alındı"
+
+    assert db.get_listing(999_999) is None
+    assert db.update_listing(999_999, status="new") is None
+
+
+def test_invalid_status_rejected(db: Database):
+    listing_id = db.insert_listing({"title": "X", "url": "https://example.com/x"})
+    with pytest.raises(ValueError, match="invalid status"):
+        db.update_listing(listing_id, status="bogus")
+
+
+def test_dedupe_key_unique_across_sources(db: Database):
+    first = db.insert_listing(
+        {"title": "Staj", "company": "Ford", "location": "Izmir",
+         "url": "https://a.example/1"}
+    )
+    assert first
+    # Same program posted on another site: same normalized key -> rejected.
+    with pytest.raises(sqlite3.IntegrityError):
+        db.insert_listing(
+            {"title": "Staj", "company": "Ford", "location": "Izmir",
+             "url": "https://b.example/2"}
+        )
+
+
+def test_same_url_never_stored_twice(db: Database):
+    db.insert_listing({"title": "Staj A", "company": "X", "url": "https://a.example/1"})
+    with pytest.raises(sqlite3.IntegrityError):
+        db.insert_listing({"title": "Staj B", "company": "Y", "url": "https://a.example/1"})
+
+
+def test_make_dedupe_key_normalizes():
+    key = make_dedupe_key("  Ford   Otosan ", "STAJ", "İzmir")
+    assert key.startswith("ford otosan|staj|")
+    assert "İ" not in key  # casefolded
+
+
+def test_list_filters(db: Database):
+    db.insert_listing({"title": "Üretim Staj", "company": "Renault", "location": "Bursa",
+                       "sources": ["youthall"], "url": "https://a.example/1",
+                       "status": "new"})
+    db.insert_listing({"title": "Tasarım Staj", "company": "Arçelik", "location": "İstanbul",
+                       "sources": ["kariyernet"], "url": "https://a.example/2",
+                       "status": "applied", "starred": True})
+    db.insert_listing({"title": "Mekanik Staj", "company": "ASELSAN", "location": "Ankara",
+                       "sources": ["youthall", "anbean"], "url": "https://a.example/3",
+                       "status": "new"})
+
+    assert len(db.list_listings()) == 3
+    assert len(db.list_listings(q="tasarım")) == 1
+    assert len(db.list_listings(source="youthall")) == 2
+    assert len(db.list_listings(city="Bursa")) == 1
+    assert len(db.list_listings(status="new")) == 2
+    assert len(db.list_listings(new_only=True)) == 2
+    assert len(db.list_listings(starred=True)) == 1
+    assert len(db.list_listings(starred=False)) == 2
+
+    by_title = db.list_listings(sort="title", order="asc")
+    assert [item["title"] for item in by_title] == [
+        "Mekanik Staj", "Tasarım Staj", "Üretim Staj",
+    ]
+    # Unknown sort column falls back instead of raising.
+    assert len(db.list_listings(sort="evil; DROP TABLE listings")) == 3
+
+
+def test_parse_listing_filters():
+    parsed = parse_listing_filters({"q": " staj ", "status": "new", "starred": "true"})
+    assert parsed["q"] == "staj"
+    assert parsed["status"] == "new"
+    assert parsed["starred"] is True
+    assert parsed["new_only"] is False
+    assert parsed["sort"] == "first_seen"
+
+    empty = parse_listing_filters({})
+    assert empty["status"] is None
+    assert empty["starred"] is None
+    assert parse_listing_filters({"starred": "false"})["starred"] is False
+    assert parse_listing_filters({"new_only": "on"})["new_only"] is True
+
+
+def test_scrape_status_and_log_tables(db: Database):
+    started = utcnow()
+    run_id = db.insert_scrape_run("manual", "running", started)
+    db.insert_scrape_source(run_id, "youthall", "success", listings_found=7,
+                            started_at=started, finished_at=started)
+    db.insert_scrape_source(run_id, "kariyernet", "failed", error="HTTP 429",
+                            started_at=started, finished_at=started)
+    db.insert_scrape_log(run_id, "kariyernet: HTTP 429", source="kariyernet",
+                         level="error")
+
+    runs = db.list_scrape_runs()
+    assert len(runs) == 1
+    assert runs[0]["status"] == "running"
+    assert {s["source"] for s in runs[0]["sources"]} == {"youthall", "kariyernet"}
+    assert runs[0]["logs"][0]["level"] == "error"
+
+    detail = db.get_scrape_run(run_id)
+    assert detail is not None and detail["triggered_by"] == "manual"
+    assert db.get_scrape_run(999_999) is None
+
+    assert db.last_successful_scrape() is None  # running is not success
+
+
+def test_last_successful_scrape(db: Database):
+    db.insert_scrape_run("demo", "failed", "2026-01-01T00:00:00+00:00",
+                         "2026-01-01T00:05:00+00:00")
+    db.insert_scrape_run("demo", "success", "2026-01-02T00:00:00+00:00",
+                         "2026-01-02T00:05:00+00:00")
+    db.insert_scrape_run("demo", "success", "2026-01-03T00:00:00+00:00",
+                         "2026-01-03T00:05:00+00:00")
+    assert db.last_successful_scrape() == "2026-01-03T00:05:00+00:00"
+
+
+def test_seed_demo_populates_listings_and_history(db: Database):
+    seed_demo(db)
+    assert db.count_listings() >= 10
+    assert any(item["kind"] == "page_change" for item in db.list_listings())
+    statuses = {item["status"] for item in db.list_listings()}
+    assert {"new", "applied", "expired"} <= statuses
+    assert len(db.list_listings(source="youthall")) >= 1
+    runs = db.list_scrape_runs()
+    assert len(runs) == 2
+    assert db.last_successful_scrape() is not None

@@ -1,0 +1,227 @@
+"""App routes: server-rendered UI, JSON API, OpenAPI surface, CSV export."""
+
+from __future__ import annotations
+
+
+# ----------------------------------------------------------------- UI pages
+
+
+def test_root_redirects_to_listings(client):
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code in (302, 307)
+    assert response.headers["location"] == "/listings"
+
+
+def test_listings_page_renders_demo_cards(client):
+    response = client.get("/listings")
+    assert response.status_code == 200
+    assert "Makine Mühendisliği Stajyeri" in response.text
+    assert 'id="filters"' in response.text
+    assert 'hx-get="/listings"' in response.text  # HTMX filter wiring
+    assert "badge-watch" in response.text  # page-change entry is labeled
+
+
+def test_listings_htmx_partial_has_no_page_shell(client):
+    response = client.get("/listings", headers={"HX-Request": "true"})
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert 'class="cards"' in response.text
+
+
+def test_listings_status_filter(client):
+    response = client.get("/listings?status=new", headers={"HX-Request": "true"})
+    assert response.status_code == 200
+    # "Otomasyon Stajyeri" is seeded as expired.
+    assert "Otomasyon Stajyeri" not in response.text
+
+
+def test_detail_page_and_partial(client):
+    response = client.get("/listings/1")
+    assert response.status_code == 200
+    assert 'id="detail-content"' in response.text
+    assert "Açıklama" in response.text
+    assert "Notu kaydet" in response.text
+
+    partial = client.get("/listings/1", headers={"HX-Request": "true"})
+    assert partial.status_code == 200
+    assert "<html" not in partial.text
+
+
+def test_detail_missing_listing_is_404(client):
+    assert client.get("/listings/99999").status_code == 404
+
+
+def test_status_form_updates_listing(client):
+    response = client.post(
+        "/listings/1/status",
+        data={"status": "applied"},
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert client.get("/api/listings/1").json()["status"] == "applied"
+
+
+def test_status_form_rejects_unknown_status(client):
+    response = client.post("/listings/1/status", data={"status": "bogus"})
+    assert response.status_code == 422
+
+
+def test_notes_form_saves_notes(client):
+    response = client.post(
+        "/listings/1/notes", data={"notes": "ARA — referans var"}
+    )
+    assert response.status_code == 200
+    assert client.get("/api/listings/1").json()["notes"] == "ARA — referans var"
+
+
+def test_star_toggle_from_list(client):
+    before = client.get("/api/listings/1").json()["starred"]
+    response = client.post(
+        "/listings/1/star",
+        headers={"HX-Request": "true", "HX-Target": "listing-list"},
+    )
+    assert response.status_code == 200
+    assert 'class="cards"' in response.text  # list partial, not the page shell
+    after = client.get("/api/listings/1").json()["starred"]
+    assert after is (not before)
+
+
+def test_star_toggle_from_detail(client):
+    response = client.post(
+        "/listings/1/star",
+        headers={"HX-Request": "true", "HX-Target": "detail-content"},
+    )
+    assert response.status_code == 200
+    assert 'id="detail-content"' in response.text
+
+
+def test_scrape_page_shows_history_and_errors(client):
+    response = client.get("/scrape")
+    assert response.status_code == 200
+    assert "Son başarılı tarama" in response.text
+    assert "HTTP 429" in response.text  # demo per-source error log
+    assert "Şimdi tara" in response.text
+    assert "<button type=\"button\" disabled>" in response.text  # wired in milestone 2
+
+
+def test_settings_page_shows_effective_config(client):
+    response = client.get("/settings")
+    assert response.status_code == 200
+    assert "makine mühendisliği stajı" in response.text
+    assert "data" in response.text  # db path
+    assert "s3cret" not in response.text  # never rendered
+
+
+def test_static_assets_are_served(client):
+    for path in ("/static/htmx.min.js", "/static/pico.min.css", "/static/app.css"):
+        assert client.get(path).status_code == 200
+
+
+# ------------------------------------------------------------------ JSON API
+
+
+def test_api_listings_returns_all_fields(client):
+    response = client.get("/api/listings")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] >= 10
+    item = data["items"][0]
+    for field in (
+        "id", "kind", "title", "company", "location", "sources", "source_urls",
+        "url", "apply_url", "posted_date", "deadline", "employment_type",
+        "description", "contact_email", "contact_phone", "company_url",
+        "first_seen", "last_seen", "status", "notes", "starred",
+    ):
+        assert field in item
+
+
+def test_api_listings_filters(client):
+    by_source = client.get("/api/listings", params={"source": "youthall"}).json()
+    assert by_source["total"] >= 1
+    assert all("youthall" in item["sources"] for item in by_source["items"])
+
+    by_city = client.get("/api/listings", params={"city": "Ankara"}).json()
+    assert by_city["total"] >= 1
+    assert all("Ankara" in item["location"] for item in by_city["items"])
+
+    new_only = client.get("/api/listings", params={"new_only": "true"}).json()
+    assert all(item["status"] == "new" for item in new_only["items"])
+
+
+def test_api_listing_detail_and_404(client):
+    item = client.get("/api/listings/1").json()
+    assert item["title"]
+    assert client.get("/api/listings/99999").status_code == 404
+
+
+def test_api_patch_updates_and_signals_htmx(client):
+    response = client.patch("/api/listings/1", json={"status": "interview"})
+    assert response.status_code == 200
+    assert response.json()["status"] == "interview"
+    assert response.headers["HX-Trigger"] == "listingsChanged"
+    assert client.get("/api/listings/1").json()["status"] == "interview"
+
+
+def test_api_patch_validation_and_404(client):
+    assert client.patch("/api/listings/1", json={"status": "bogus"}).status_code == 422
+    assert client.patch("/api/listings/99999", json={"status": "new"}).status_code == 404
+
+
+def test_api_scrape_runs(client):
+    runs = client.get("/api/scrape/runs").json()
+    assert len(runs) == 2
+    assert runs[0]["id"] in (1, 2)
+    detail = client.get(f"/api/scrape/runs/{runs[0]['id']}")
+    assert detail.status_code == 200
+    assert "sources" in detail.json() and "logs" in detail.json()
+    assert client.get("/api/scrape/runs/99999").status_code == 404
+
+
+def test_api_scrape_start_is_not_implemented_yet(client):
+    response = client.post("/api/scrape")
+    assert response.status_code == 501
+
+
+def test_api_config_redacts_password(client):
+    response = client.get("/api/config")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["auth_configured"] is True
+    assert "s3cret" not in response.text
+    assert data["catch_up_hours"] == 20
+
+
+def test_api_health(client):
+    data = client.get("/api/health").json()
+    assert data["status"] == "ok"
+    assert data["listings"] >= 10
+
+
+def test_openapi_documents_everything(client):
+    spec = client.get("/openapi.json").json()
+    for path in (
+        "/api/listings",
+        "/api/listings/export",
+        "/api/listings/{listing_id}",
+        "/api/scrape/runs",
+        "/api/scrape/runs/{run_id}",
+        "/api/scrape",
+        "/api/config",
+        "/api/health",
+    ):
+        assert path in spec["paths"], f"missing {path}"
+    assert "patch" in spec["paths"]["/api/listings/{listing_id}"]
+    assert spec["info"]["title"] == "InternHunt API"
+
+
+def test_csv_export_of_filtered_view(client):
+    response = client.get("/api/listings/export", params={"status": "new"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "attachment" in response.headers["content-disposition"]
+    assert response.content.startswith(b"\xef\xbb\xbf")  # UTF-8 BOM for Excel
+    text = response.content.decode("utf-8-sig")
+    lines = text.splitlines()
+    assert lines[0].startswith("id,kind,title,company")
+    assert len(lines) > 1
+    assert all("expired" not in line for line in lines[1:])

@@ -1,0 +1,58 @@
+# InternHunt configuration (safe defaults — no secrets belong in this file).
+# Precedence: built-in defaults -> this file -> INTERNHUNT_* environment variables.
+# The auth password is env-only: INTERNHUNT_AUTH_PASSWORD.
+
+keywords:
+  - makine mühendisliği stajı
+  - mechanical engineering intern
+  - staj
+  - otomotiv staj
+  - üretim mühendisliği staj
+  - tasarım mühendisliği staj
+
+cities:
+  - İstanbul
+  - Kocaeli
+
+# Relative paths resolve against the project root (directory with pyproject.toml).
+db_path: data/internhunt.db
+
+# On web app start: scrape automatically when the last successful run is older.
+catch_up_hours: 20
+
+host: 127.0.0.1
+port: 8000
+
+# Randomized delay between page requests inside one scrape run (seconds).
+delay_seconds:
+  min: 1.5
+  max: 4.0
+
+# Sources enabled on the Scrape page (adapters land in later milestones).
+sources:
+  youthall: true
+  kariyernet: true
+  linkedin: true
+  anbean: true
+  kampusum: true
+  eleman: true
+  youthside: true
+  pagewatcher: true
+
+# Youthside/talentpickup company slugs (https://talentpickup.co/<slug>/ilanlar).
+youthside_slugs:
+  - anadolu-isuzu
+
+# Generic career-page watcher entries: {name, url, optional css_selector}.
+# Seeded with verified company career URLs in milestone 6.
+watchers: []
+
+# Fixed reminders shown in the UI (no scraping involved).
+reminders:
+  - name: Ulusal Staj Programı
+    url: https://ulusalstajprogrami.iskur.gov.tr
+    note: Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.
+
+# Insert demo listings + scrape history when the database file is first created.
+# Turn off once real scrapes run (milestone 2).
+seed_demo_data: true

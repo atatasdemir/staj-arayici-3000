@@ -1,0 +1,285 @@
+/* InternHunt — small mobile-first overrides on top of Pico (no build step). */
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+main.container {
+  flex: 1;
+  width: 100%;
+}
+
+footer.container small {
+  color: var(--muted-color);
+}
+
+nav a[aria-current="page"] {
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.meta {
+  color: var(--muted-color);
+  font-size: 0.9rem;
+}
+
+.empty {
+  color: var(--muted-color);
+  text-align: center;
+  padding: 2rem 0;
+}
+
+/* ---------------------------------------------------------------- filters */
+
+.filters {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: 1fr;
+  align-items: end;
+  margin-bottom: 0.5rem;
+}
+
+@media (min-width: 640px) {
+  .filters {
+    grid-template-columns: 2fr 1fr 1fr 1fr;
+  }
+}
+
+@media (min-width: 960px) {
+  .filters {
+    grid-template-columns: 2fr 1fr 1fr 1fr auto auto auto;
+  }
+}
+
+.filters .toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.filters .reset {
+  white-space: nowrap;
+}
+
+.sort-row a {
+  margin-right: 0.35rem;
+}
+
+.sort-row a.active {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* ------------------------------------------------------------ listing cards */
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 720px) {
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0;
+  padding-bottom: 0.75rem;
+}
+
+.card header {
+  padding-bottom: 0;
+}
+
+.card footer.card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.card-dates span {
+  margin-left: 0.5rem;
+}
+
+/* ----------------------------------------------------------------- badges */
+
+.badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  line-height: 1.6;
+  padding: 0.05rem 0.5rem;
+  border-radius: 1rem;
+  border: 1px solid var(--muted-border-color);
+  margin-right: 0.25rem;
+  white-space: nowrap;
+}
+
+.badge-source {
+  color: var(--muted-color);
+}
+
+.badge-new {
+  background: var(--primary-focus);
+  color: var(--primary-inverse);
+  border-color: transparent;
+}
+
+.badge-saved {
+  background: var(--secondary-focus);
+  border-color: transparent;
+}
+
+.badge-applied,
+.badge-interview {
+  background: var(--success-focus);
+  border-color: transparent;
+}
+
+.badge-rejected,
+.badge-expired,
+.badge-ignored {
+  color: var(--muted-color);
+  opacity: 0.8;
+}
+
+.badge-watch {
+  background: var(--warning-focus);
+  border-color: transparent;
+}
+
+.badge-run-success {
+  background: var(--success-focus);
+  border-color: transparent;
+}
+
+.badge-run-partial {
+  background: var(--warning-focus);
+  border-color: transparent;
+}
+
+.badge-run-failed,
+.badge-run-running {
+  background: var(--danger-focus);
+  border-color: transparent;
+}
+
+/* ------------------------------------------------------------ star & copy */
+
+.star {
+  background: none;
+  border: none;
+  box-shadow: none;
+  font-size: 1.3rem;
+  line-height: 1;
+  padding: 0 0.2rem;
+  cursor: pointer;
+  color: var(--muted-color);
+}
+
+.star:hover,
+.star:focus {
+  background: none;
+  color: var(--warning);
+  box-shadow: none;
+}
+
+.copy {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.55rem;
+}
+
+.copy-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* ----------------------------------------------------------------- detail */
+
+.detail-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 900px) {
+  .detail-grid {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.detail-actions {
+  display: flex;
+  gap: 1.5rem;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+
+.detail-actions form {
+  margin-bottom: 0;
+}
+
+/* ----------------------------------------------------------------- scrape */
+
+.source-toggles {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-left: 0;
+  margin-bottom: 0.5rem;
+}
+
+.source-toggles li {
+  display: inline-flex;
+}
+
+.source-toggles label {
+  margin-bottom: 0;
+}
+
+.logs {
+  list-style: none;
+  padding-left: 0;
+  font-size: 0.85rem;
+}
+
+.logs li {
+  padding: 0.15rem 0;
+}
+
+.log-level {
+  color: var(--muted-color);
+  margin-right: 0.35rem;
+}
+
+.log-error {
+  color: var(--danger);
+}
+
+.log-warning {
+  color: var(--warning);
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+details summary {
+  cursor: pointer;
+}

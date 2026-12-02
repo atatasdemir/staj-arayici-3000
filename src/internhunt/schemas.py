@@ -1,0 +1,101 @@
+"""Pydantic schemas for the JSON REST API (OpenAPI documentation)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+StatusLiteral = Literal[
+    "new", "saved", "applied", "interview", "rejected", "ignored", "expired"
+]
+KindLiteral = Literal["listing", "page_change"]
+
+
+class ListingOut(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: int
+    kind: KindLiteral
+    title: str
+    company: str
+    location: str
+    sources: list[str]
+    source_urls: list[str]
+    url: str
+    apply_url: str
+    posted_date: str | None = None
+    deadline: str | None = None
+    employment_type: str
+    description: str
+    contact_email: str
+    contact_phone: str
+    company_url: str
+    first_seen: str
+    last_seen: str
+    status: StatusLiteral
+    notes: str
+    starred: bool
+
+
+class ListingListOut(BaseModel):
+    total: int
+    items: list[ListingOut]
+
+
+class ListingPatch(BaseModel):
+    """Partial update; only the provided fields change."""
+
+    status: StatusLiteral | None = None
+    notes: str | None = None
+    starred: bool | None = None
+
+
+class ScrapeSourceOut(BaseModel):
+    source: str
+    status: str
+    listings_found: int
+    error: str
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class ScrapeLogOut(BaseModel):
+    source: str | None = None
+    level: str
+    message: str
+    created_at: str
+
+
+class ScrapeRunOut(BaseModel):
+    id: int
+    triggered_by: str
+    status: str
+    started_at: str
+    finished_at: str | None = None
+    sources: list[ScrapeSourceOut] = []
+    logs: list[ScrapeLogOut] = []
+
+
+class ConfigOut(BaseModel):
+    """Effective configuration. The password itself is never exposed."""
+
+    keywords: list[str]
+    cities: list[str]
+    reminders: list[dict]
+    db_path: str
+    catch_up_hours: int
+    host: str
+    port: int
+    delay_seconds: dict[str, float]
+    auth_configured: bool
+    sources: dict[str, bool]
+    youthside_slugs: list[str]
+    watchers: list[dict]
+    seed_demo_data: bool
+    config_path: str | None = None
+
+
+class HealthOut(BaseModel):
+    status: str
+    listings: int = Field(description="Number of listings currently stored")

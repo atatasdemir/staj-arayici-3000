@@ -1,0 +1,285 @@
+"""Configuration loading: built-in defaults -> config.yaml -> INTERNHUNT_* env vars.
+
+Environment variables (all optional):
+    INTERNHUNT_CONFIG            path to the YAML file (default: <project root>/config.yaml)
+    INTERNHUNT_DB_PATH           SQLite file path; relative paths resolve to the project root
+    INTERNHUNT_CATCH_UP_HOURS    int
+    INTERNHUNT_HOST              str
+    INTERNHUNT_PORT              int
+    INTERNHUNT_DELAY_MIN / INTERNHUNT_DELAY_MAX   float seconds
+    INTERNHUNT_KEYWORDS / INTERNHUNT_CITIES       JSON array, or semicolon-separated values
+    INTERNHUNT_AUTH_PASSWORD     single-user password (env-only; never stored in config.yaml)
+    INTERNHUNT_SEED_DEMO_DATA    1/0/true/false
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import yaml
+
+from internhunt.sources import DEFAULT_SOURCES
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+
+DEFAULT_KEYWORDS: list[str] = [
+    "makine mühendisliği stajı",
+    "mechanical engineering intern",
+    "staj",
+    "otomotiv staj",
+    "üretim mühendisliği staj",
+    "tasarım mühendisliği staj",
+]
+
+DEFAULT_CITIES: list[str] = ["İstanbul", "Kocaeli", "Bursa", "İzmir", "Sakarya", "Ankara"]
+
+DEFAULT_REMINDERS: list[dict[str, str]] = [
+    {
+        "name": "Ulusal Staj Programı",
+        "url": "https://ulusalstajprogrami.iskur.gov.tr",
+        "note": "Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.",
+    }
+]
+
+
+def project_root() -> Path:
+    """The directory containing pyproject.toml (falls back to the current directory).
+
+    Used to resolve config.yaml and relative DB paths so the app behaves the
+    same no matter which directory it is launched from.
+    """
+    for parent in PACKAGE_DIR.parents:
+        if (parent / "pyproject.toml").is_file():
+            return parent
+    return Path.cwd()
+
+
+@dataclass(frozen=True)
+class Config:
+    keywords: list[str]
+    cities: list[str]
+    reminders: list[dict]
+    db_path: Path
+    catch_up_hours: int
+    host: str
+    port: int
+    delay_min: float
+    delay_max: float
+    auth_password: str | None
+    sources: dict[str, bool]
+    youthside_slugs: list[str]
+    watchers: list[dict]
+    seed_demo_data: bool
+    config_path: Path | None = field(default=None)
+
+    def to_public_dict(self) -> dict:
+        """JSON-safe view for the API/UI: reveals only whether a password is set."""
+        return {
+            "keywords": self.keywords,
+            "cities": self.cities,
+            "reminders": self.reminders,
+            "db_path": str(self.db_path),
+            "catch_up_hours": self.catch_up_hours,
+            "host": self.host,
+            "port": self.port,
+            "delay_seconds": {"min": self.delay_min, "max": self.delay_max},
+            "auth_configured": bool(self.auth_password),
+            "sources": self.sources,
+            "youthside_slugs": self.youthside_slugs,
+            "watchers": self.watchers,
+            "seed_demo_data": self.seed_demo_data,
+            "config_path": str(self.config_path) if self.config_path else None,
+        }
+
+
+def default_config() -> Config:
+    """Built-in defaults, ignoring config.yaml and the environment."""
+    return Config(
+        keywords=list(DEFAULT_KEYWORDS),
+        cities=list(DEFAULT_CITIES),
+        reminders=[dict(r) for r in DEFAULT_REMINDERS],
+        db_path=project_root() / "data" / "internhunt.db",
+        catch_up_hours=20,
+        host="127.0.0.1",
+        port=8000,
+        delay_min=1.5,
+        delay_max=4.0,
+        auth_password=None,
+        sources=dict(DEFAULT_SOURCES),
+        youthside_slugs=["anadolu-isuzu"],
+        watchers=[],
+        seed_demo_data=True,
+        config_path=None,
+    )
+
+
+def _env(name: str) -> str | None:
+    raw = os.environ.get(name, "").strip()
+    return raw or None
+
+
+def _env_list(name: str) -> list[str] | None:
+    raw = _env(name)
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        value = None
+    if isinstance(value, list):
+        items = value
+    else:
+        items = raw.split(";")
+    result = [str(item).strip() for item in items if str(item).strip()]
+    return result or None
+
+
+def _env_int(name: str) -> int | None:
+    raw = _env(name)
+    return int(raw) if raw is not None else None
+
+
+def _env_float(name: str) -> float | None:
+    raw = _env(name)
+    return float(raw) if raw is not None else None
+
+
+def _env_bool(name: str) -> bool | None:
+    raw = _env(name)
+    if raw is None:
+        return None
+    lowered = raw.lower()
+    if lowered in ("1", "true", "yes", "on"):
+        return True
+    if lowered in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name}: cannot parse {raw!r} as a boolean")
+
+
+def _str_list(value, fallback: list[str]) -> list[str]:
+    if value is None:
+        return list(fallback)
+    if not isinstance(value, list):
+        raise ValueError(f"expected a list of strings, got {type(value).__name__}")
+    result = [str(item).strip() for item in value if str(item).strip()]
+    return result or list(fallback)
+
+
+def _resolve_path(raw: str | Path) -> Path:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        path = project_root() / path
+    return path
+
+
+def load_config(path: Path | str | None = None) -> Config:
+    """Load configuration. `path=None` uses INTERNHUNT_CONFIG, then <root>/config.yaml.
+
+    A missing default config.yaml is fine (defaults are used); an explicitly
+    requested file that does not exist raises FileNotFoundError.
+    """
+    if path is None:
+        env_path = _env("INTERNHUNT_CONFIG")
+        if env_path:
+            path = Path(env_path).expanduser()
+        else:
+            candidate = project_root() / "config.yaml"
+            path = candidate if candidate.is_file() else None
+    else:
+        path = Path(path)
+
+    data: dict = {}
+    if path is not None:
+        if not path.is_file():
+            raise FileNotFoundError(f"config file not found: {path}")
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if loaded is None:
+            loaded = {}
+        if not isinstance(loaded, dict):
+            raise ValueError(f"{path}: top level of config.yaml must be a mapping")
+        data = loaded
+
+    cfg = default_config()
+
+    keywords = _str_list(data.get("keywords"), cfg.keywords)
+    cities = _str_list(data.get("cities"), cfg.cities)
+    reminders = data.get("reminders", cfg.reminders)
+    if not isinstance(reminders, list):
+        raise ValueError("config.yaml: reminders must be a list")
+    youthside_slugs = _str_list(data.get("youthside_slugs"), cfg.youthside_slugs)
+    watchers = data.get("watchers", cfg.watchers)
+    if not isinstance(watchers, list):
+        raise ValueError("config.yaml: watchers must be a list")
+
+    db_path = _resolve_path(data.get("db_path", "data/internhunt.db"))
+    catch_up_hours = int(data.get("catch_up_hours", cfg.catch_up_hours))
+    host = str(data.get("host", cfg.host))
+    port = int(data.get("port", cfg.port))
+
+    delay = data.get("delay_seconds") or {}
+    if not isinstance(delay, dict):
+        raise ValueError("config.yaml: delay_seconds must be a mapping with min/max")
+    delay_min = float(delay.get("min", cfg.delay_min))
+    delay_max = float(delay.get("max", cfg.delay_max))
+
+    sources = dict(DEFAULT_SOURCES)
+    yaml_sources = data.get("sources")
+    if yaml_sources is not None:
+        if not isinstance(yaml_sources, dict):
+            raise ValueError("config.yaml: sources must be a mapping of id -> bool")
+        sources.update({str(k): bool(v) for k, v in yaml_sources.items()})
+
+    seed_demo_data = bool(data.get("seed_demo_data", cfg.seed_demo_data))
+
+    # --- environment overrides (highest precedence) ---
+    if (value := _env("INTERNHUNT_DB_PATH")) is not None:
+        db_path = _resolve_path(value)
+    if (value := _env_int("INTERNHUNT_CATCH_UP_HOURS")) is not None:
+        catch_up_hours = value
+    if (value := _env("INTERNHUNT_HOST")) is not None:
+        host = value
+    if (value := _env_int("INTERNHUNT_PORT")) is not None:
+        port = value
+    if (value := _env_float("INTERNHUNT_DELAY_MIN")) is not None:
+        delay_min = value
+    if (value := _env_float("INTERNHUNT_DELAY_MAX")) is not None:
+        delay_max = value
+    if (value := _env_list("INTERNHUNT_KEYWORDS")) is not None:
+        keywords = value
+    if (value := _env_list("INTERNHUNT_CITIES")) is not None:
+        cities = value
+    if (value := _env("INTERNHUNT_AUTH_PASSWORD")) is not None:
+        cfg = replace(cfg, auth_password=value)
+    if (value := _env_bool("INTERNHUNT_SEED_DEMO_DATA")) is not None:
+        seed_demo_data = value
+
+    # --- validation ---
+    if catch_up_hours < 0:
+        raise ValueError("catch_up_hours must be >= 0")
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port must be in 1..65535, got {port}")
+    if delay_min < 0 or delay_max < 0:
+        raise ValueError("delay_seconds values must be >= 0")
+    if delay_min > delay_max:
+        raise ValueError(f"delay_seconds.min ({delay_min}) > delay_seconds.max ({delay_max})")
+
+    return replace(
+        cfg,
+        keywords=keywords,
+        cities=cities,
+        reminders=list(reminders),
+        db_path=db_path,
+        catch_up_hours=catch_up_hours,
+        host=host,
+        port=port,
+        delay_min=delay_min,
+        delay_max=delay_max,
+        sources=sources,
+        youthside_slugs=youthside_slugs,
+        watchers=list(watchers),
+        seed_demo_data=seed_demo_data,
+        config_path=path,
+    )

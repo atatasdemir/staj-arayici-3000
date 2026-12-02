@@ -1,0 +1,26 @@
+# Runtime data (SQLite database + WAL files)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Virtual environments
+.venv/
+
+# Secrets and local-only configuration — never commit
+.env
+secrets/
+config.local.yaml
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

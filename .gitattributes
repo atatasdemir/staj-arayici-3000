@@ -1,0 +1,15 @@
+# Normalize every text file to LF in the repo (the project runs on both
+# Windows and Linux; PowerShell and Python handle LF fine).
+* text=auto eol=lf
+
+# cmd.exe only accepts CRLF for batch files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff2 binary

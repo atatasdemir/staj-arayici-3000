@@ -1,0 +1,30 @@
+{% if not listings %}
+<p class="empty">Filtrelerle eşleşen ilan yok.</p>
+{% else %}
+<div class="cards">
+  {% for l in listings %}
+  <article class="card">
+    <header>
+      {% if l.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
+      <strong><a href="/listings/{{ l.id }}">{{ l.title }}</a></strong>
+    </header>
+    <p class="meta">{{ l.company }}{% if l.location %} · {{ l.location }}{% endif %}</p>
+    <footer class="card-footer">
+      <span>
+        {% for s in l.sources %}<span class="badge badge-source">{{ source_labels.get(s, s) }}</span>{% endfor %}
+        <span class="badge badge-{{ l.status }}">{{ status_labels.get(l.status, l.status) }}</span>
+      </span>
+      <span class="card-dates meta">
+        {% if l.deadline %}<span>Son: {{ l.deadline }}</span>{% endif %}
+        {% if l.posted_date %}<span>{{ l.posted_date }}</span>{% endif %}
+      </span>
+      <button type="button" class="star" title="Yıldızla/çıkar"
+              hx-post="/listings/{{ l.id }}/star"
+              hx-target="#listing-list" hx-swap="innerHTML" hx-include="#filters">
+        {{ '★' if l.starred else '☆' }}
+      </button>
+    </footer>
+  </article>
+  {% endfor %}
+</div>
+{% endif %}

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Tarama · InternHunt{% endblock %}
+{% block content %}
+<h1>Tarama</h1>
+
+<article>
+  <header><strong>Son başarılı tarama</strong></header>
+  <p>{{ last_success or "Henüz başarılı tarama yok." }}</p>
+  <p class="meta">
+    Tarama, web sunucusundan <strong>ayrı bir süreç</strong> olarak çalışır
+    (<code>python -m internhunt scrape</code>) — Playwright asla web sunucusunun
+    içinde çalışmaz. “Şimdi tara” butonu milestone 2'de bu CLI'yi alt süreç olarak başlatacak.
+  </p>
+  <button type="button" disabled>Şimdi tara</button>
+</article>
+
+<article>
+  <header><strong>Kaynaklar</strong></header>
+  <ul class="source-toggles">
+    {% for s in sources %}
+    <li>
+      <label>
+        <input type="checkbox" {% if s.enabled %}checked{% endif %} disabled />
+        {{ s.label }}
+      </label>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="meta">Kaynak açma/kapama milestone 2'de etkinleşecek (şimdilik config.yaml'dan okunur).</p>
+</article>
+
+<article>
+  <header><strong>Çalışma geçmişi</strong></header>
+  {% if not runs %}
+  <p class="empty">Henüz çalışma yok.</p>
+  {% endif %}
+  {% for run in runs %}
+  <details {% if loop.first %}open{% endif %}>
+    <summary>
+      #{{ run.id }} · {{ run.triggered_by }}
+      · <span class="badge badge-run-{{ run.status }}">{{ run.status }}</span>
+      · {{ run.started_at[:16] | replace('T', ' ') }}
+      {% if run.finished_at %} → {{ run.finished_at[11:16] }}{% endif %}
+    </summary>
+    <table>
+      <thead>
+        <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
+      </thead>
+      <tbody>
+        {% for s in run.sources %}
+        <tr>
+          <td>{{ source_labels.get(s.source, s.source) }}</td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.listings_found }}</td>
+          <td class="error">{{ s.error }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if run.logs %}
+    <ul class="logs">
+      {% for log in run.logs %}
+      <li class="log-{{ log.level }}">
+        <span class="log-level">[{{ log.level }}]</span>
+        {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
+        {{ log.message }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </details>
+  {% endfor %}
+</article>
+{% endblock %}

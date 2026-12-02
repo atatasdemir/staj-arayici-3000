@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}İlanlar · InternHunt{% endblock %}
+{% block content %}
+<header>
+  <h1>İlanlar <small class="meta">({{ listings|length }} sonuç)</small></h1>
+</header>
+
+<form id="filters" class="filters"
+      hx-get="/listings" hx-target="#listing-list" hx-swap="innerHTML"
+      hx-push-url="true" hx-trigger="change, keyup changed delay:400ms">
+  <input type="search" name="q" placeholder="Anahtar kelime, şirket, açıklama…"
+         value="{{ filters.q }}" aria-label="Arama" />
+  <select name="source" aria-label="Kaynak">
+    <option value="">Tüm kaynaklar</option>
+    {% for sid, label in source_labels.items() %}
+    <option value="{{ sid }}" {% if filters.source == sid %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <select name="city" aria-label="Şehir">
+    <option value="">Tüm şehirler</option>
+    {% for city in config.cities %}
+    <option value="{{ city }}" {% if filters.city == city %}selected{% endif %}>{{ city }}</option>
+    {% endfor %}
+  </select>
+  <select name="status" aria-label="Durum">
+    <option value="">Tüm durumlar</option>
+    {% for status, label in status_labels.items() %}
+    <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label class="toggle"><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Yeni</label>
+  <label class="toggle"><input type="checkbox" name="starred" value="true" {% if filters.starred %}checked{% endif %} /> Yıldızlı</label>
+  <input type="hidden" name="sort" value="{{ filters.sort }}" />
+  <input type="hidden" name="order" value="{{ filters.order }}" />
+  <a class="reset" href="/listings">Sıfırla</a>
+</form>
+
+<p class="sort-row meta">
+  Sıra:
+  {% for link in sort_links %}
+  <a href="{{ link.href }}" {% if link.active %}class="active"{% endif %}>{{ link.label }}{% if link.active %} {{ '↑' if link.order == 'asc' else '↓' }}{% endif %}</a>
+  {% endfor %}
+  · <a href="/api/listings/export?{{ filter_qs }}">CSV dışa aktar</a>
+</p>
+
+<div id="listing-list"
+     hx-get="/listings" hx-trigger="listingsChanged from:body" hx-include="#filters">
+  {% include "_listing_list.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="tr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}InternHunt{% endblock %}</title>
+  <link rel="stylesheet" href="/static/pico.min.css" />
+  <link rel="stylesheet" href="/static/app.css" />
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul>
+        <li><strong><a href="/listings" class="brand">🔎 InternHunt</a></strong></li>
+      </ul>
+      <ul>
+        <li><a href="/listings" {% if request.url.path.startswith('/listings') %}aria-current="page"{% endif %}>İlanlar</a></li>
+        <li><a href="/scrape" {% if request.url.path.startswith('/scrape') %}aria-current="page"{% endif %}>Tarama</a></li>
+        <li><a href="/settings" {% if request.url.path.startswith('/settings') %}aria-current="page"{% endif %}>Ayarlar</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="container">
+    <small>InternHunt — kişisel staj takip aracı. Şu an demo veriler gösteriliyor (milestone 1).</small>
+  </footer>
+
+  <script>
+    // Single tiny helper: copy-to-clipboard buttons (no JS build step).
+    document.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-copy]");
+      if (!button) return;
+      const original = button.textContent;
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy);
+        button.textContent = "Kopyalandı ✓";
+      } catch (err) {
+        button.textContent = "Kopyalanamadı";
+      }
+      window.setTimeout(() => { button.textContent = original; }, 1500);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+"""JSON REST API routes (OpenAPI-documented under /docs).
+
+Everything the web UI does is exposed here so a native client can use the
+app later. UI pages remain server-rendered; these endpoints are the
+programmatic surface.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import Response as RawResponse
+
+from internhunt.db import Database
+from internhunt.schemas import (
+    ConfigOut,
+    HealthOut,
+    ListingListOut,
+    ListingOut,
+    ListingPatch,
+    ScrapeRunOut,
+    StatusLiteral,
+)
+
+api_router = APIRouter(prefix="/api")
+
+CSV_COLUMNS = [
+    "id", "kind", "title", "company", "location", "sources", "source_urls",
+    "url", "apply_url", "posted_date", "deadline", "employment_type",
+    "description", "contact_email", "contact_phone", "company_url",
+    "first_seen", "last_seen", "status", "notes", "starred",
+]
+
+
+def _db(request: Request) -> Database:
+    return request.app.state.db
+
+
+def listing_filters(
+    q: Annotated[str | None, Query(description="title/company/description contains")] = None,
+    source: Annotated[str | None, Query(description="source id, e.g. youthall")] = None,
+    city: Annotated[str | None, Query(description="substring of location")] = None,
+    status: StatusLiteral | None = None,
+    new_only: Annotated[bool, Query(description="only status=new")] = False,
+    starred: bool | None = None,
+    sort: Annotated[str, Query(description="first_seen|last_seen|posted_date|deadline|title|company")]
+    = "first_seen",
+    order: Annotated[str, Query(description="asc|desc")] = "desc",
+) -> dict:
+    """Shared filter parsing for GET /api/listings and the CSV export."""
+    return {
+        "q": q,
+        "source": source,
+        "city": city,
+        "status": status,
+        "new_only": new_only,
+        "starred": starred,
+        "sort": sort,
+        "order": order,
+    }
+
+
+FiltersDep = Annotated[dict, Depends(listing_filters)]
+
+
+def _get_or_404(db: Database, listing_id: int) -> dict:
+    listing = db.get_listing(listing_id)
+    if listing is None:
+        raise HTTPException(status_code=404, detail=f"listing {listing_id} not found")
+    return listing
+
+
+# -------------------------------------------------------------------- listings
+
+
+@api_router.get("/listings", response_model=ListingListOut, tags=["listings"])
+def api_list_listings(request: Request, filters: FiltersDep) -> dict:
+    items = _db(request).list_listings(**filters)
+    return {"total": len(items), "items": items}
+
+
+@api_router.get("/listings/export", tags=["listings"])
+def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
+    """CSV export of the current filtered view (UTF-8 BOM for Excel)."""
+    items = _db(request).list_listings(**filters)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(CSV_COLUMNS)
+    for item in items:
+        row = []
+        for column in CSV_COLUMNS:
+            value = item[column]
+            if column in ("sources", "source_urls"):
+                value = json.dumps(value, ensure_ascii=False)
+            elif column == "starred":
+                value = "1" if value else "0"
+            row.append(value if value is not None else "")
+        writer.writerow(row)
+    # utf-8-sig so Turkish characters survive Excel's default encoding.
+    content = "\ufeff" + buffer.getvalue()
+    return RawResponse(
+        content=content.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="internhunt-listings.csv"'},
+    )
+
+
+@api_router.get("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])
+def api_get_listing(request: Request, listing_id: int) -> dict:
+    return _get_or_404(_db(request), listing_id)
+
+
+@api_router.patch("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])
+def api_patch_listing(
+    request: Request, listing_id: int, patch: ListingPatch, response: Response
+) -> dict:
+    db = _db(request)
+    _get_or_404(db, listing_id)
+    try:
+        updated = db.update_listing(
+            listing_id,
+            status=patch.status,
+            notes=patch.notes,
+            starred=patch.starred,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Lets HTMX regions on the page refresh themselves (ignored by plain clients).
+    response.headers["HX-Trigger"] = "listingsChanged"
+    return updated
+
+
+# ---------------------------------------------------------------------- scrape
+
+
+@api_router.get("/scrape/runs", response_model=list[ScrapeRunOut], tags=["scrape"])
+def api_scrape_runs(
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[dict]:
+    """Run history with per-source status and log rows."""
+    return _db(request).list_scrape_runs(limit=limit)
+
+
+@api_router.get("/scrape/runs/{run_id}", response_model=ScrapeRunOut, tags=["scrape"])
+def api_scrape_run(request: Request, run_id: int) -> dict:
+    run = _db(request).get_scrape_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"run {run_id} not found")
+    return run
+
+
+@api_router.post("/scrape", status_code=501, tags=["scrape"])
+def api_start_scrape() -> None:
+    """Start a scrape run.
+
+    Not implemented yet: scraping lands in milestone 2 and always runs as a
+    separate process (`python -m internhunt scrape`), never inside the web
+    server. This contract exists so clients can rely on the endpoint shape.
+    """
+    raise HTTPException(
+        status_code=501,
+        detail="scraping arrives in milestone 2 (python -m internhunt scrape)",
+    )
+
+
+# ----------------------------------------------------------------------- system
+
+
+@api_router.get("/config", response_model=ConfigOut, tags=["config"])
+def api_config(request: Request) -> dict:
+    """Effective configuration (env vars applied). Never exposes the password."""
+    return request.app.state.config.to_public_dict()
+
+
+@api_router.get("/health", response_model=HealthOut, tags=["config"])
+def api_health(request: Request) -> dict:
+    db = _db(request)
+    return {"status": "ok", "listings": db.count_listings()}
