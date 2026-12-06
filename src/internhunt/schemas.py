@@ -51,6 +51,18 @@ class ListingPatch(BaseModel):
     starred: bool | None = None
 
 
+class ListingImportIn(BaseModel):
+    """Import a single job listing by pasting its URL."""
+
+    url: str = Field(..., min_length=1, description="Public job URL (LinkedIn /jobs/view/... or any page with JobPosting JSON-LD/OpenGraph)")
+
+
+class ListingImportOut(BaseModel):
+    listing: ListingOut
+    source: str = Field(description="Source recorded for the imported listing (e.g. linkedin, manual)")
+    created: bool = Field(description="True when a new row was inserted; false when merged into an existing listing")
+
+
 class ScrapeSourceOut(BaseModel):
     source: str
     status: str

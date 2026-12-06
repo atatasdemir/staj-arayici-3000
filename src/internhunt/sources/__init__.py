@@ -26,16 +26,18 @@ SOURCE_LABELS: dict[str, str] = {
 # Every known source is enabled unless config.yaml says otherwise - except
 # youthall, which ships disabled everywhere: its user agreement prohibits
 # scraping (see AGENTS.md), so it must be enabled knowingly.
-# kariyernet is also disabled by default (ToS: terms body not extractable;
-# PerimeterX block on /genel-kosullar); enable knowingly.
+# kariyernet and linkedin are also disabled by default (ToS/robots prohibit or
+# block automated access; see AGENTS.md); enable knowingly.
 DEFAULT_SOURCES: dict[str, bool] = {
-    source_id: source_id not in ("youthall", "kariyernet") for source_id in SOURCE_LABELS
+    source_id: source_id not in ("youthall", "kariyernet", "linkedin")
+    for source_id in SOURCE_LABELS
 }
 
-# Implemented adapters (milestone 2: youthall only; M3: kariyernet).
+# Implemented adapters (M2: youthall, M3: kariyernet, M4: linkedin).
 ADAPTERS: dict[str, str] = {
     "youthall": "internhunt.sources.youthall:YouthallAdapter",
     "kariyernet": "internhunt.sources.kariyernet:KariyerNetAdapter",
+    "linkedin": "internhunt.sources.linkedin:LinkedInAdapter",
 }
 
 

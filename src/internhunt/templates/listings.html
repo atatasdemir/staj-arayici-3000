@@ -5,6 +5,16 @@
   <h1>İlanlar <small class="meta">({{ listings|length }} sonuç)</small></h1>
 </header>
 
+<details class="import-box">
+  <summary>URL ile ilan ekle</summary>
+  <p class="meta">LinkedIn public iş ilanı URL'si (<code>/jobs/view/...</code>) veya JobPosting JSON-LD/OpenGraph içeren bir ilan sayfası yapıştırın. Giriş/CAPTCHA aşılmaz; engellenirse hata gösterilir.</p>
+  <form hx-post="/listings/import-url" hx-target="#import-result" hx-swap="innerHTML" class="import-form">
+    <input type="url" name="url" placeholder="https://www.linkedin.com/jobs/view/..." required aria-label="İlan URL'si" />
+    <button type="submit">Ekle</button>
+  </form>
+  <div id="import-result" class="import-result" aria-live="polite"></div>
+</details>
+
 <form id="filters" class="filters"
       hx-get="/listings" hx-target="#listing-list" hx-swap="innerHTML"
       hx-push-url="true" hx-trigger="change, keyup changed delay:400ms">

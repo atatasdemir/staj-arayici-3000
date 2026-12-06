@@ -25,11 +25,13 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
+from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
     start_scrape_via_subprocess,
+    upsert_listing,
 )
 from internhunt.sources import ADAPTERS, SOURCE_LABELS
 
@@ -197,6 +199,39 @@ def create_app(config: Config | None = None) -> FastAPI:
         if updated is None:
             raise HTTPException(status_code=404, detail="listing not found")
         response = render(request, "_detail.html", {"listing": updated})
+        response.headers["HX-Trigger"] = "listingsChanged"
+        return response
+
+    @app.post("/listings/import-url", response_class=HTMLResponse, include_in_schema=False)
+    async def import_listing_url(request: Request) -> HTMLResponse:
+        """Add listing by URL (fallback). Never bypasses login/CAPTCHA walls."""
+        form = await request.form()
+        url = str(form.get("url", "")).strip()
+        try:
+            imported = fetch_listing_from_url(url)
+        except ImportURLError as exc:
+            return render(
+                request,
+                "_import_result.html",
+                {"ok": False, "message": str(exc), "listing": None},
+            )
+
+        db = app.state.db
+        existing = db.get_listing_by_url(imported.listing.url) or db.get_listing_by_dedupe(
+            imported.listing.company, imported.listing.title, imported.listing.location
+        )
+        listing_id = upsert_listing(db, imported.listing, imported.source)
+        listing = db.get_listing(listing_id)
+        response = render(
+            request,
+            "_import_result.html",
+            {
+                "ok": True,
+                "message": "Ilan eklendi." if existing is None else "Ilan mevcut kayitla birlestirildi.",
+                "listing": listing,
+                "created": existing is None,
+            },
+        )
         response.headers["HX-Trigger"] = "listingsChanged"
         return response
 

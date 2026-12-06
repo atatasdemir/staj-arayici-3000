@@ -16,15 +16,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import Response as RawResponse
 
 from internhunt.db import Database
+from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
     start_scrape_via_subprocess,
+    upsert_listing,
 )
 from internhunt.schemas import (
     ConfigOut,
     HealthOut,
+    ListingImportIn,
+    ListingImportOut,
     ListingListOut,
     ListingOut,
     ListingPatch,
@@ -119,6 +123,30 @@ def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
 @api_router.get("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])
 def api_get_listing(request: Request, listing_id: int) -> dict:
     return _get_or_404(_db(request), listing_id)
+
+
+@api_router.post("/listings/import-url", response_model=ListingImportOut, tags=["listings"])
+def api_import_listing_url(request: Request, payload: ListingImportIn) -> dict:
+    """Fetch a single job URL and upsert it (add-by-URL fallback).
+
+    Supports public LinkedIn job URLs (/jobs/view/...) and generic job pages that
+    expose JobPosting JSON-LD or OpenGraph metadata. Never logs in and never
+    bypasses CAPTCHA/auth walls; blocked/unparseable URLs return 422.
+    """
+    try:
+        imported = fetch_listing_from_url(payload.url)
+    except ImportURLError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    db = _db(request)
+    existing = db.get_listing_by_url(imported.listing.url) or (
+        db.get_listing_by_dedupe(imported.listing.company, imported.listing.title, imported.listing.location)
+    )
+    listing_id = upsert_listing(db, imported.listing, imported.source)
+    listing = db.get_listing(listing_id)
+    if listing is None:
+        raise HTTPException(status_code=500, detail="imported listing could not be loaded")
+    return {"listing": listing, "source": imported.source, "created": existing is None}
 
 
 @api_router.patch("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])

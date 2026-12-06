@@ -31,6 +31,12 @@ delay_seconds:
 # Sources enabled for scheduled/web scrape runs.
 # youthall ships DISABLED: its user agreement prohibits scraping (§14.4) even
 # though robots.txt allows crawling - enable it knowingly (see AGENTS.md).
+# kariyernet ships DISABLED: terms body not extractable (PerimeterX 403/404),
+# live search returned 403 WAF (see AGENTS.md).
+# linkedin ships DISABLED: robots.txt disallows /jobs-guest and LinkedIn
+# User Agreement prohibits scraping/bots/circumvention - public/logged-out
+# adapter exists for knowing manual use, but expect 429/authwalls; prefer the
+# Add-by-URL fallback. Enable knowingly (see AGENTS.md).
 # The rest are false because their adapters arrive in later milestones.
 sources:
   youthall: false

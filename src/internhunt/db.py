@@ -240,6 +240,21 @@ class Database:
             ).fetchone()
         return row_to_listing(row) if row else None
 
+    def get_listing_by_url(self, url: str) -> dict | None:
+        if not url:
+            return None
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM listings WHERE url = ? LIMIT 1", (url,)).fetchone()
+        return row_to_listing(row) if row else None
+
+    def get_listing_by_dedupe(self, company: str, title: str, location: str) -> dict | None:
+        key = make_dedupe_key(company, title, location)
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM listings WHERE dedupe_key = ? LIMIT 1", (key,)
+            ).fetchone()
+        return row_to_listing(row) if row else None
+
     def list_listings(
         self,
         *,

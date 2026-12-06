@@ -1,0 +1,10 @@
+<div id="import-result" class="import-result" {% if ok %}hx-swap-oob="true"{% endif %}>
+  {% if message %}
+    <p class="{% if ok %}notice-ok{% else %}notice-error{% endif %}">
+      {{ message }}
+      {% if ok and listing %}
+        <a href="/listings/{{ listing.id }}">Ilanı aç</a>
+      {% endif %}
+    </p>
+  {% endif %}
+</div>

@@ -1,0 +1,485 @@
+"""LinkedIn adapter (public, logged-out job pages only).
+
+Site facts (verified during milestone 4):
+
+- robots.txt disallows `/jobs-guest/`, `/jobs?runSearch*`, and
+  `/jobs/view/externalApply/` (among others). Public job search/view pages are
+  not explicitly allowed for scraping; guest endpoints are disallowed.
+- LinkedIn User Agreement prohibits scraping/copying the Services via bots,
+  crawlers, browser plugins/add-ons or similar technology, and prohibits
+  bypassing access controls. This adapter therefore ships DISABLED by default
+  in config.yaml and must be enabled knowingly.
+- This adapter uses ONLY public logged-out pages (`/jobs/search`, `/jobs/view/...`)
+  with a normal browser UA and polite delays. It NEVER logs in, never automates
+  an account, and never bypasses CAPTCHAs/auth walls.
+- LinkedIn may return 429/999 or an authwall/checkpoint page. In that case the
+  adapter raises a clear SourceError (recorded in scrape_sources/logs) so the
+  run degrades gracefully; the "add listing by URL" fallback can be used.
+
+Selectors/URL patterns (kept here, never guessed):
+- Search: https://www.linkedin.com/jobs/search?keywords=...&location=...&position=1&pageNum=0&trk=public_jobs_jobs-search-bar_search-submit
+- Cards: li > div.base-search-card[data-entity-urn]
+  - link: a.base-card__full-link[href] (or any /jobs/view/ href)
+  - title: h3.base-search-card__title
+  - company: h4.base-search-card__subtitle a/text
+  - location: span.job-search-card__location
+  - date: time[datetime]
+- Detail: /jobs/view/<slug>-<id>/ (public). Parsed from top-card-layout__title,
+  topcard__org-name-link, topcard__flavor--bullet, posted-time-ago__text,
+  show-more-less-html__markup (description), description__job-criteria-text
+  (seniority/employment type/function/industries). JSON-LD/OG used as fallback.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from html import unescape
+from urllib.parse import urlsplit, urlunsplit
+
+from internhunt.sources.base import Listing, SourceAdapter, SourceError
+
+BASE_URL = "https://www.linkedin.com"
+SEARCH_URL = f"{BASE_URL}/jobs/search"
+# Public logged-out search form params (observed on /jobs/search).
+SEARCH_FIXED_PARAMS: list[tuple[str, str]] = [
+    ("position", "1"),
+    ("pageNum", "0"),
+    ("trk", "public_jobs_jobs-search-bar_search-submit"),
+]
+
+# ----------------------------- selectors/patterns -----------------------------
+
+_CARD_SPLIT_RE = re.compile(r'(?=<div[^>]*class="[^"]*\bbase-search-card\b)', re.I)
+_CARD_URN_RE = re.compile(r'data-entity-urn="urn:li:jobPosting:(\d+)"')
+# job link (public view). Keep /jobs/view/ only.
+_JOB_LINK_RE = re.compile(
+    r'href="(https://[^"]*linkedin\.com/jobs/view/[^"?]+(?:\?[^"]*)?)"', re.I
+)
+_TITLE_RE = re.compile(
+    r'<h3[^>]*class="[^"]*base-search-card__title[^"]*"[^>]*>(.*?)</h3>', re.S | re.I
+)
+_COMPANY_RE = re.compile(
+    r'<h4[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>(.*?)</h4>', re.S | re.I
+)
+_COMPANY_LINK_RE = re.compile(r"<a[^>]*>(.*?)</a>", re.S | re.I)
+_LOCATION_RE = re.compile(
+    r'<span[^>]*class="[^"]*job-search-card__location[^"]*"[^>]*>(.*?)</span>',
+    re.S | re.I,
+)
+_DATE_RE = re.compile(r'<time[^>]*datetime="([^"]+)"[^>]*>', re.I)
+
+# Detail page
+_DETAIL_TITLE_RE = re.compile(
+    r'<h2[^>]*class="[^"]*top-card-layout__title[^"]*"[^>]*>(.*?)</h2>', re.S | re.I
+)
+_DETAIL_COMPANY_RE = re.compile(
+    r'<a[^>]*class="[^"]*topcard__org-name-link[^"]*"[^>]*>(.*?)</a>', re.S | re.I
+)
+_DETAIL_LOCATION_RE = re.compile(
+    r'<span[^>]*class="[^"]*topcard__flavor--bullet[^"]*"[^>]*>(.*?)</span>',
+    re.S | re.I,
+)
+_DETAIL_TIME_RE = re.compile(r'<time[^>]*datetime="([^"]+)"[^>]*>', re.I)
+_DETAIL_DESC_RE = re.compile(
+    r'<div[^>]*class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>',
+    re.S | re.I,
+)
+_CRITERIA_ITEM_RE = re.compile(
+    r'<li[^>]*class="[^"]*description__job-criteria-item[^"]*"[^>]*>(.*?)</li>',
+    re.S | re.I,
+)
+_CRITERIA_HEADER_RE = re.compile(
+    r'<h3[^>]*class="[^"]*description__job-criteria-subheader[^"]*"[^>]*>(.*?)</h3>',
+    re.S | re.I,
+)
+_CRITERIA_VALUE_RE = re.compile(
+    r'<span[^>]*class="[^"]*description__job-criteria-text[^"]*"[^>]*>(.*?)</span>',
+    re.S | re.I,
+)
+_OG_TITLE_RE = re.compile(r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"', re.I)
+_OG_DESC_RE = re.compile(r'<meta[^>]+property="og:description"[^>]+content="([^"]+)"', re.I)
+_OG_URL_RE = re.compile(r'<meta[^>]+property="og:url"[^>]+content="([^"]+)"', re.I)
+_CANONICAL_RE = re.compile(r'<link[^>]+rel="canonical"[^>]+href="([^"]+)"', re.I)
+_JSONLD_RE = re.compile(
+    r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I
+)
+
+_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(
+    r"(?<!\d)(?:\+90[\s.-]*)?5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
+    r"|(?<!\d)(?:\+90[\s.-]*)?0\d{2,3}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
+)
+
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"[ \t\r\f\v]+")
+
+AUTHWALL_MARKERS = (
+    "authwall",
+    "sign in to continue",
+    "join linkedin",
+    "session_redirect",
+    "/checkpoint/",
+    "auth_wall_desktop",
+    "authwall-login-form",
+)
+
+
+@dataclass(slots=True)
+class Card:
+    url: str
+    title: str = ""
+    company: str = ""
+    location: str = ""
+    posted_date: str | None = None
+    employment_type: str = ""
+
+
+def _clean_text(raw: str) -> str:
+    return _WS_RE.sub(" ", unescape(_TAG_RE.sub("", raw))).strip()
+
+
+def html_to_text(html: str) -> str:
+    if not html:
+        return ""
+    with_breaks = re.sub(
+        r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I
+    )
+    text = unescape(_TAG_RE.sub("", with_breaks))
+    lines = [_WS_RE.sub(" ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def extract_contacts(text: str) -> tuple[str, str]:
+    if not text:
+        return "", ""
+    email = _EMAIL_RE.search(text)
+    phone = _PHONE_RE.search(text)
+    return (email.group(0) if email else ""), (phone.group(0) if phone else "")
+
+
+def normalize_linkedin_job_url(url: str) -> str:
+    """Canonicalize a public LinkedIn job URL (strip tracking query/fragment)."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    parts = urlsplit(raw)
+    scheme = (parts.scheme or "https").lower()
+    netloc = (parts.netloc or "").lower()
+    if not netloc:
+        return raw
+    # Keep only the /jobs/view/<slug-id>/ path.
+    path = parts.path or ""
+    m = re.search(r"(/jobs/view/[^/?#]+)", path)
+    if m:
+        path = m.group(1)
+    if path and not path.endswith("/"):
+        path = path + "/"
+    return urlunsplit((scheme, netloc, path, "", ""))
+
+
+def is_linkedin_job_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.netloc or "").lower()
+    return host.endswith("linkedin.com") and "/jobs/view/" in (parts.path or "")
+
+
+def linkedin_job_id(url: str) -> str | None:
+    m = re.search(r"-(\d{6,})(?:/|\?|$)", url or "")
+    return m.group(1) if m else None
+
+
+def is_authwall(html: str, final_url: str = "") -> bool:
+    hay = ((final_url or "") + "\n" + (html or "")[:20000]).lower()
+    return any(marker in hay for marker in AUTHWALL_MARKERS)
+
+
+def parse_search_cards(html: str) -> list[Card]:
+    """Parse public LinkedIn job search cards from a logged-out search page."""
+    if is_authwall(html):
+        raise SourceError(
+            "LinkedIn authwall/checkpoint page returned (login/CAPTCHA wall). "
+            "No bypass is attempted; use add listing by URL later or try again."
+        )
+    chunks = _CARD_SPLIT_RE.split(html)
+    cards: list[Card] = []
+    seen: set[str] = set()
+    for chunk in chunks:
+        if "base-search-card" not in chunk:
+            continue
+        m_url = _JOB_LINK_RE.search(chunk)
+        if not m_url:
+            continue
+        url = normalize_linkedin_job_url(m_url.group(1))
+        if not url or url in seen:
+            continue
+        seen.add(url)
+
+        m_title = _TITLE_RE.search(chunk)
+        title = _clean_text(m_title.group(1)) if m_title else ""
+        if not title:
+            # Some cards expose title in sr-only span; fallback.
+            m_sr = re.search(r'<span class="sr-only">\s*(.*?)\s*</span>', chunk, re.S | re.I)
+            title = _clean_text(m_sr.group(1)) if m_sr else ""
+
+        m_company = _COMPANY_RE.search(chunk)
+        company = ""
+        if m_company:
+            m_a = _COMPANY_LINK_RE.search(m_company.group(1))
+            company = _clean_text((m_a.group(1) if m_a else m_company.group(1)))
+        m_loc = _LOCATION_RE.search(chunk)
+        location = _clean_text(m_loc.group(1)) if m_loc else ""
+        m_date = _DATE_RE.search(chunk)
+        posted_date = m_date.group(1).strip() if m_date else None
+
+        if not title:
+            continue
+        cards.append(
+            Card(
+                url=url,
+                title=title,
+                company=company,
+                location=location,
+                posted_date=posted_date,
+            )
+        )
+    return cards
+
+
+def _criteria_map(html: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in _CRITERIA_ITEM_RE.findall(html):
+        h = _CRITERIA_HEADER_RE.search(item)
+        v = _CRITERIA_VALUE_RE.search(item)
+        if h and v:
+            out[_clean_text(h.group(1)).casefold()] = _clean_text(v.group(1))
+    return out
+
+
+def parse_detail(html: str, page_url: str) -> Listing | None:
+    """Parse a public LinkedIn job detail page into a Listing."""
+    if is_authwall(html, page_url):
+        raise SourceError(
+            "LinkedIn authwall/checkpoint page returned (login/CAPTCHA wall). "
+            "No bypass is attempted; use add listing by URL later or try again."
+        )
+
+    title_m = _DETAIL_TITLE_RE.search(html)
+    company_m = _DETAIL_COMPANY_RE.search(html)
+    location_m = _DETAIL_LOCATION_RE.search(html)
+    desc_m = _DETAIL_DESC_RE.search(html)
+
+    title = _clean_text(title_m.group(1)) if title_m else ""
+    company = _clean_text(company_m.group(1)) if company_m else ""
+    location = _clean_text(location_m.group(1)) if location_m else ""
+    description = html_to_text(desc_m.group(1)) if desc_m else ""
+
+    posted_date = None
+    date_m = _DETAIL_TIME_RE.search(html)
+    if date_m:
+        posted_date = date_m.group(1).strip()
+
+    criteria = _criteria_map(html)
+    employment_type = criteria.get("employment type", "")
+
+    # Fallbacks: OG/meta/JSON-LD when public page structure differs.
+    if not title:
+        og = _OG_TITLE_RE.search(html)
+        if og:
+            raw = _clean_text(og.group(1))
+            m = re.search(r"\bhiring\s+(.+?)\s+in\s+.+\s+\|\s+LinkedIn$", raw, re.I)
+            title = m.group(1).strip() if m else raw.replace(" | LinkedIn", "").strip()
+    if not description:
+        ogd = _OG_DESC_RE.search(html)
+        if ogd:
+            description = _clean_text(ogd.group(1))
+    if not company:
+        # Try JSON-LD JobPosting
+        for block in _JSONLD_RE.findall(html):
+            try:
+                data = json.loads(unescape(block.strip()))
+            except Exception:
+                continue
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                org = item.get("hiringOrganization")
+                if isinstance(org, dict) and not company:
+                    company = str(org.get("name") or "").strip()
+                if not title:
+                    title = str(item.get("title") or "").strip()
+                if not description:
+                    desc = item.get("description")
+                    if isinstance(desc, str) and desc.strip():
+                        description = html_to_text(desc)
+                if not location:
+                    loc = item.get("jobLocation")
+                    if isinstance(loc, dict):
+                        addr = loc.get("address")
+                        if isinstance(addr, dict):
+                            parts = [
+                                addr.get("addressLocality"),
+                                addr.get("addressRegion"),
+                                addr.get("addressCountry"),
+                            ]
+                            location = ", ".join(
+                                str(p).strip() for p in parts if p and str(p).strip()
+                            )
+                if not posted_date:
+                    posted_date = item.get("datePosted") or None
+                if not employment_type:
+                    et = item.get("employmentType")
+                    if isinstance(et, str):
+                        employment_type = et
+                    elif isinstance(et, list) and et:
+                        employment_type = str(et[0])
+
+    if not title:
+        return None
+
+    # Canonical URL
+    canon = ""
+    mcanon = _CANONICAL_RE.search(html)
+    if mcanon:
+        canon = normalize_linkedin_job_url(mcanon.group(1))
+    if not canon:
+        mog = _OG_URL_RE.search(html)
+        if mog:
+            canon = normalize_linkedin_job_url(mog.group(1))
+    final_url = canon or normalize_linkedin_job_url(page_url)
+
+    contact_email, contact_phone = extract_contacts(description)
+    # Never invent contacts; only from actual description text.
+    return Listing(
+        title=title,
+        company=company,
+        location=location,
+        url=final_url,
+        apply_url=final_url,
+        posted_date=posted_date,
+        deadline=None,
+        employment_type=employment_type,
+        description=description,
+        contact_email=contact_email,
+        contact_phone=contact_phone,
+        company_url="",
+    )
+
+
+class LinkedInAdapter(SourceAdapter):
+    id = "linkedin"
+
+    def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
+        if not keywords:
+            raise SourceError("no keywords configured (config: keywords)")
+
+        pairs: list[tuple[str, str]] = []
+        if locations:
+            for keyword in keywords:
+                for location in locations:
+                    pairs.append((keyword, location))
+        else:
+            for keyword in keywords:
+                pairs.append((keyword, ""))
+
+        cards: dict[str, Card] = {}
+        blocked: list[str] = []
+        for keyword, location in pairs:
+            params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
+            if location:
+                params.append(("location", location))
+            try:
+                response = self.http.get(SEARCH_URL, params=params)
+            except SourceError as exc:
+                # Surface as clear block/error for this source; don't hide.
+                blocked.append(f"{keyword}/{location or 'any'}: {exc}")
+                self.log(f"search blocked/failed for {keyword!r} {location!r}: {exc}", "warning")
+                continue
+            html = response.text
+            try:
+                found = parse_search_cards(html)
+            except SourceError as exc:
+                blocked.append(f"{keyword}/{location or 'any'}: {exc}")
+                self.log(f"search blocked/failed for {keyword!r} {location!r}: {exc}", "warning")
+                continue
+            fresh = 0
+            for card in found:
+                if card.url not in cards:
+                    cards[card.url] = card
+                    fresh += 1
+            self.log(
+                f"query {keyword!r} location {location!r}: {len(found)} card(s), {fresh} new",
+                "info",
+            )
+
+        if not cards:
+            if blocked:
+                raise SourceError(
+                    "LinkedIn search blocked or unavailable (public/logged-out). "
+                    "No login/CAPTCHA bypass is attempted. "
+                    "Try again later or use 'Add listing by URL'. "
+                    f"First error: {blocked[0]}"
+                )
+            raise SourceError(
+                "0 results for every keyword/location - page structure changed, "
+                "blocked, or keywords/locations are too narrow"
+            )
+
+        listings: list[Listing] = []
+        for card in cards.values():
+            listings.append(self._detail_or_card(card))
+        return listings
+
+    def _detail_or_card(self, card: Card) -> Listing:
+        try:
+            response = self.http.get(card.url)
+        except SourceError as exc:
+            self.log(
+                f"detail fetch failed, storing card data only: {card.url} ({exc})",
+                "warning",
+            )
+            return self._listing_from_card(card)
+        try:
+            detail = parse_detail(response.text, str(response.url))
+        except SourceError as exc:
+            self.log(
+                f"detail blocked, storing card data only: {card.url} ({exc})",
+                "warning",
+            )
+            return self._listing_from_card(card)
+        if detail is None:
+            self.log(f"no parseable detail content, storing card data only: {card.url}", "warning")
+            return self._listing_from_card(card)
+        # Card URL/location can be more stable than detail noise.
+        if not detail.url:
+            detail.url = card.url
+        if not detail.location:
+            detail.location = card.location
+        if not detail.posted_date:
+            detail.posted_date = card.posted_date
+        if not detail.title:
+            detail.title = card.title
+        if not detail.company:
+            detail.company = card.company
+        return detail
+
+    def _listing_from_card(self, card: Card) -> Listing:
+        return Listing(
+            title=card.title,
+            company=card.company,
+            location=card.location,
+            url=card.url,
+            apply_url=card.url,
+            posted_date=card.posted_date,
+            deadline=None,
+            employment_type=card.employment_type,
+            description="",
+            contact_email="",
+            contact_phone="",
+            company_url="",
+        )
