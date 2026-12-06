@@ -33,7 +33,7 @@ delay_seconds:
 # though robots.txt allows crawling - enable it knowingly (see AGENTS.md).
 # The rest are false because their adapters arrive in later milestones.
 sources:
-  youthall: true
+  youthall: false
   kariyernet: false
   linkedin: false
   anbean: false

@@ -94,12 +94,22 @@ uv build                                 # wheel/sdist — templates/static ship
 - **Adapter registry**: `sources/ADAPTERS` maps id → `"module:Class"` string and is imported lazily (config → sources must stay cycle-free). `run_scrape` skips unknown adapters with a `skipped` row.
 - **Politeness**: `HttpClient` sends a desktop browser UA + `Accept-Language: tr-TR`, sleeps `uniform(delay_min, delay_max)` before every attempt, retries 429/5xx/connect errors 3× with exponential backoff + jitter (honors `Retry-After`, capped 60 s), and treats other 4xx as immediate `SourceError`. `sleep`/`rng`/`transport` are injectable — tests use `httpx.MockTransport` with committed fixtures and zero network.
 
+## Milestone 3 gotchas (verified the hard way)
+
+- **Kariyer.net robots.txt vs terms**: `robots.txt` (checked live) allows job pages and disallows personal areas, `/filtre*`, some query variants (`*?copilot*`, `*?ckw*`), and fully blocks Baiduspider. The terms pages checked (`/genel-kosullar`, `/sozlesme/kullanim-kosullari`, `/yardim/kullanim-kosullari`) returned PerimeterX 403 / 404 challenge pages, so the terms body could not be extracted/verified. Consistent with the M3 rule and Youthall precedent, the adapter is **implemented but ships disabled** in `config.yaml` and `DEFAULT_SOURCES["kariyernet"] = False`; enable knowingly.
+- **Live WAF block**: a polite live GET to `/is-ilanlari?kw=staj&ct=34` returned HTTP 403 (PerimeterX). The adapter does **not** bypass WAF/CAPTCHA/login walls; `HttpClient` surfaces non-retryable 4xx as `SourceError`, which the scrape engine records in `scrape_sources`/`scrape_logs` without crashing other sources.
+- **Search URL/params are fixture-verified**: search is server-rendered HTML at `/is-ilanlari` with `kw=<keyword>` and `ct=<cityId>` (fixture links also show `cp=` pagination). Do not guess params; selectors/URL patterns live only in `sources/kariyernet.py`.
+- **City ids come from the page, not guesses**: the saved search fixture has no `<option>` city panel, but each card carries `cityId`/`cityName` attrs. `parse_city_map()` prefers option values when present and falls back to card attrs (stripping suffixes like `(Avr.)`). Configured cities are NFKD-folded; unmatched names are logged; the first keyword is refetched with `ct` once the map is known.
+- **Card/detail parsing**: cards are `div[data-test="ad-card"]` blocks (anchor `data-test="ad-card-item"`, title `ad-card-title`, company `subtitle`, location `location`, work model `work-model`). Detail pages expose `job-title`, `company-name`, `company-location`, `qualifications-and-job-description`, `closingDate`/`lastPublishDate` attrs. Detail content wins over card content where appropriate; card keeps display location/work model; detail failures degrade to card-only listings with a warning.
+- **Contacts**: kariyer.net listings do not expose contact e-mail/phone in job text in the inspected fixtures; extraction runs only over the description text and returns empty strings when nothing is found. Never scan the whole page/footer and never invent values.
+- **Tests**: `tests/test_kariyernet.py` uses committed fixtures (`tests/fixtures/kariyernet_*.html`) and `httpx.MockTransport` only (no live network). Covers search parsing, empty state, city-map parsing/matching, detail parsing, contact extraction, URL/param composition + city refetch, detail-failure fallback, zero-result failure, missing-keyword failure, and 403 blocked response.
+
 ## Sources
 
 | Adapter (M2+) | Notes |
 |---|---|
 | `sources/youthall.py` | youthall.com — **implemented in M2, ships disabled** (ToS prohibits scraping; see gotchas). Server-rendered `/en/jobs/?query=...&type[]=internship&type[]=mt_internship[&city[]=N]`; city ids parsed from the page's filter panel; details from JSON-LD `JobPosting`; apply link `.../apply/`; company site from `hiringOrganization.sameAs`. No contact info exists in these listings — leave empty |
-| `sources/kariyernet.py` | kariyer.net |
+| `sources/kariyernet.py` | kariyer.net — **implemented in M3, ships disabled** (terms body not extractable: PerimeterX 403/404 on terms pages; live search also returned 403 WAF). robots.txt allows job pages. Server-rendered `/is-ilanlari?kw=...&ct=...` (fixture-verified); city ids parsed from page/card attrs; card/detail parsed via `data-test` markers. No contact info exposed in fixtures — extract only from description text, leave empty otherwise. On 403/block raises `SourceError` (recorded, no bypass). |
 | `sources/linkedin.py` | Public logged-out pages only; add-by-URL fallback |
 | `sources/anbean.py` | anbeankampus.co; skip listings past deadline |
 | `sources/kampusum.py` | Parse "BAŞVURU İÇİN" lines and employer email; emails are Cloudflare-obfuscated — decode from the HTML `data-cfemail` attribute before storing |
@@ -128,13 +138,13 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 ## Testing
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
-- Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); `httpx.MockTransport` simulates the network in adapter tests.
+- Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); kariyer.net fixtures live in `tests/fixtures/kariyernet_*.html` (search cards, detail pages, empty state). `httpx.MockTransport` simulates the network in adapter tests.
 
 ## Milestones (stop after each, let the user review)
 
 1. ✅ **Done**: DB layer (WAL, full schema), FastAPI app + OpenAPI, responsive UI with demo data, config handling, tests, PowerShell run instructions.
 2. ✅ **Done**: scraper CLI (`python -m internhunt scrape`, exit codes 0/1/2), `SourceAdapter`/`HttpClient` interface, Youthall adapter (ToS → ships disabled), upsert/dedupe/expiry engine, per-source isolation + SQLite status/logs, `POST /api/scrape` 202/409/422 spawning the CLI subprocess, HTMX live panel, `seed-demo` CLI, fixtures + 84 tests.
-3. kariyer.net adapter.
+3. ✅ **Done**: kariyer.net adapter (`sources/kariyernet.py`, ships disabled by default; ToS body not extractable due PerimeterX 403/404, live search 403 WAF). robots.txt checked; fixture-verified search (`kw`/`ct`) + card/detail parsing; contacts extracted only from description text; 403/block surfaces as `SourceError` (no bypass). Registered in config/registry/UI; tests in `tests/test_kariyernet.py` with saved fixtures + `httpx.MockTransport` (no live network).
 4. LinkedIn adapter (public pages + add-by-URL fallback).
 5. Anbean, Kampüsüm (email decoding), Eleman.net adapters + cross-source merging.
 6. Youthside (Anadolu Isuzu first) + page watcher with seeded company list.

@@ -338,7 +338,7 @@ def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
 
     # Enabled but adapter-less sources are reported too.
     with pytest.raises(NoRunnableSources, match="no adapter"):
-        start_scrape_via_subprocess(db, replace(cfg, sources={"kariyernet": True}))
+        start_scrape_via_subprocess(db, replace(cfg, sources={"linkedin": True}))
 
 
 def test_start_scrape_spawns_subprocess_and_logs_pid(db: Database, cfg, monkeypatch):
