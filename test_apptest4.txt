@@ -1,0 +1,31 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_app.py::test_api_scrape_start_requires_enabled_source [web] scrape run #3 spawned pid=27736
+FAILED
+
+================================== FAILURES ===================================
+________________ test_api_scrape_start_requires_enabled_source ________________
+
+client = <starlette.testclient.TestClient object at 0x0000017F548DA8D0>
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def test_api_scrape_start_requires_enabled_source(client, config):
+        # config fixture has default sources with some enabled (youthside, pagewatcher);
+        # therefore the scrape proceeds and creates a run.
+        before = {run["id"] for run in client.get("/api/scrape/runs").json()}
+        response = client.post("/api/scrape")
+>       assert response.status_code == 200
+E       assert 202 == 200
+E        +  where 202 = <Response [202 Accepted]>.status_code
+
+tests\test_app.py:197: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_api_scrape_start_requires_enabled_source - ass...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+============================== 1 failed in 0.21s ==============================

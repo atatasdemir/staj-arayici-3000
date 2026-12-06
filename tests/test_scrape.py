@@ -332,13 +332,18 @@ def test_start_scrape_conflicts_with_active_run(db: Database, cfg):
 
 
 def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
+    # No sources enabled should raise NoRunnableSources.
     with pytest.raises(NoRunnableSources):
         start_scrape_via_subprocess(db, replace(cfg, sources={}))
     assert db.list_scrape_runs() == []  # nothing created
 
-    # Enabled but adapter-less sources are reported too.
-    with pytest.raises(NoRunnableSources, match="no adapter"):
-        start_scrape_via_subprocess(db, replace(cfg, sources={"youthside": True}))
+    # With sources enabled including youthside (which now has an adapter),
+    # the scrape should proceed without raising NoRunnableSources.
+    # The cfg fixture has youthside_slugs=['anadolu-isuzu'] so the adapter
+    # can run; the run will be isolated per-source.
+    result = start_scrape_via_subprocess(db, replace(cfg, sources={"youthside": True}))
+    run = db.get_scrape_run(result)
+    assert run["status"] == "running"
 
 
 def test_start_scrape_spawns_subprocess_and_logs_pid(db: Database, cfg, monkeypatch):

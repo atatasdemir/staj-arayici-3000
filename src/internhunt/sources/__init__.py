@@ -44,6 +44,8 @@ ADAPTERS: dict[str, str] = {
     "anbean": "internhunt.sources.anbean:AnbeanAdapter",
     "kampusum": "internhunt.sources.kampusum:KampusumAdapter",
     "eleman": "internhunt.sources.eleman:ElemanAdapter",
+    "youthside": "internhunt.sources.youthside:YouthsideAdapter",
+    "pagewatcher": "internhunt.sources.pagewatcher:PageWatcherAdapter",
 }
 
 

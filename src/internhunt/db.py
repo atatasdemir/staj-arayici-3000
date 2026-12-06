@@ -77,6 +77,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_listings_url ON listings(url) WHERE url <> 
 CREATE INDEX IF NOT EXISTS ix_listings_status ON listings(status);
 CREATE INDEX IF NOT EXISTS ix_listings_first_seen ON listings(first_seen);
 
+-- Per-URL page watcher state: last hash and extracted text for change detection.
+CREATE TABLE IF NOT EXISTS pagewatchers (
+    url TEXT PRIMARY KEY,
+    last_hash TEXT NOT NULL DEFAULT '',
+    last_text TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS scrape_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     triggered_by TEXT NOT NULL
@@ -193,6 +201,36 @@ class Database:
         with self.connection() as conn:
             conn.executescript(SCHEMA)
         return not existed
+
+    def upsert_pagewatcher_state(self, url: str, last_hash: str, last_text: str) -> None:
+        """Store or update the last hash+text for a watched URL.
+
+        On the first run this stores the baseline without creating a
+        ``page_change`` listing.  Subsequent runs with a different hash
+        will cause the scrape engine to create a ``page_change`` entry.
+        """
+        now = utcnow()
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO pagewatchers (url, last_hash, last_text, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(url) DO UPDATE
+                     SET last_hash = excluded.last_hash,
+                         last_text = excluded.last_text,
+                         updated_at = excluded.updated_at""",
+                (url, last_hash, last_text, now),
+            )
+
+    def get_pagewatcher_state(self, url: str) -> tuple[str, str] | None:
+        """Return (last_hash, last_text) for a watched URL, or None if unseen."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT last_hash, last_text FROM pagewatchers WHERE url = ?",
+                (url,),
+            ).fetchone()
+        if row is None:
+            return None
+        return (row["last_hash"], row["last_text"])
 
     # ---------------------------------------------------------------- listings
 

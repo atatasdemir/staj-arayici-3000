@@ -1,0 +1,29 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_app.py::test_api_scrape_start_requires_enabled_source [web] scrape run #3 spawned pid=27808
+FAILED
+
+================================== FAILURES ===================================
+________________ test_api_scrape_start_requires_enabled_source ________________
+
+client = <starlette.testclient.TestClient object at 0x00000158DD9E2390>
+
+    def test_api_scrape_start_requires_enabled_source(client):
+        # conftest config has no enabled source with an adapter -> 422, no new run.
+        before = {run["id"] for run in client.get("/api/scrape/runs").json()}
+        response = client.post("/api/scrape")
+>       assert response.status_code == 422
+E       assert 202 == 422
+E        +  where 202 = <Response [202 Accepted]>.status_code
+
+tests\test_app.py:196: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_api_scrape_start_requires_enabled_source - ass...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+============================== 1 failed in 0.22s ==============================

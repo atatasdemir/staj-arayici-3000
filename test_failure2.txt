@@ -1,0 +1,32 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_scrape.py::test_start_scrape_requires_a_runnable_source [web] scrape run #1 spawned pid=13776
+FAILED
+
+================================== FAILURES ===================================
+________________ test_start_scrape_requires_a_runnable_source _________________
+
+db = <internhunt.db.Database object at 0x00000199406F2180>
+cfg = Config(keywords=['staj'], cities=['\u0130stanbul'], reminders=[{'name': 'Ulusal Staj Program\u0131', 'url': 'https://ulusalstajp...ll': True, 'kariyernet': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=False, config_path=None)
+
+    def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
+        with pytest.raises(NoRunnableSources):
+            start_scrape_via_subprocess(db, replace(cfg, sources={}))
+        assert db.list_scrape_runs() == []  # nothing created
+    
+        # Enabled but adapter-less sources are reported too.
+>       with pytest.raises(NoRunnableSources, match="no adapter"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE NoRunnableSources
+
+tests\test_scrape.py:340: Failed
+=========================== short test summary info ===========================
+FAILED tests/test_scrape.py::test_start_scrape_requires_a_runnable_source - F...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+============================== 1 failed in 0.13s ==============================

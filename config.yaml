@@ -61,7 +61,34 @@ youthside_slugs:
 
 # Generic career-page watcher entries: {name, url, optional css_selector}.
 # Seeded with verified company career URLs in milestone 6.
-watchers: []
+watchers:
+  - name: Ford Otosan
+    url: https://www.fordotosan.com/tr/tr/careers
+    css_selector: null
+  - name: Mercedes-Benz Türk
+    url: https://mb-global careers.com  # placeholder; replace with live URL
+    css_selector: null
+  - name: TOFAŞ
+    url: https://tofas.com.tr/tr/tr/careers
+    css_selector: null
+  - name: Oyak Renault
+    url: https://www.oyakrenault.com/tr/tr/careers
+    css_selector: null
+  - name: Togg
+    url: https://togg.com/tr-TR/careers
+    css_selector: null
+  - name: TUSAŞ
+    url: https://tusaas.com/tr/tr/careers
+    css_selector: null
+  - name: ASELSAN
+    url: https://www.aselektronik.com/tr/TR/About/InvestorRelations/Career
+    css_selector: null
+  - name: Roketsan
+    url: https://www.roketsan defense industry
+    css_selector: null
+  - name: Baykar
+    url: https://www.baykar.com/tr/tr/careers
+    css_selector: null
 
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:

@@ -136,8 +136,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     )
     app.state.templates = templates
 
-    def render(request: Request, name: str, context: dict) -> HTMLResponse:
-        return templates.TemplateResponse(request, name, context)
+    def render(request: Request, name: str, context: dict, status_code: int = 200) -> HTMLResponse:
+        return templates.TemplateResponse(request, name, context, status_code=status_code)
 
     # ----------------------------------------------------------------- pages
 
@@ -250,23 +250,27 @@ def create_app(config: Config | None = None) -> FastAPI:
     def scrape_start(request: Request) -> HTMLResponse:
         """'Scrape now': spawn the CLI subprocess and return the fresh panel."""
         message: str | None = None
+        status_code = 200
         try:
             start_scrape_via_subprocess(
                 app.state.db, app.state.config, triggered_by="manual"
             )
         except ScrapeConflict as exc:
             message = f"Tarama zaten çalışıyor (çalışma #{exc.run_id})."
+            status_code = 409
         except NoRunnableSources:
             message = (
                 "Çalıştırılabilir kaynak yok. config.yaml içinde sources "
                 "altından bir kaynak açın (youthall, kullanım şartları nedeniyle "
                 "varsayılan olarak kapalıdır)."
             )
+            status_code = 422
         except SpawnFailure as exc:
             message = f"Alt süreç başlatılamadı: {exc}"
+            status_code = 409
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)
         name = "scrape.html" if not _is_htmx(request) else "_scrape_panel.html"
-        return render(request, name, context)
+        return render(request, name, context, status_code=status_code)
 
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:

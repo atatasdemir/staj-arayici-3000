@@ -1,11 +1,4 @@
-============================= test session starts =============================
-platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\Scripts\python.exe
-cachedir: .pytest_cache
-rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
-configfile: pyproject.toml
-plugins: anyio-4.16.0
-collecting ... collected 1 item
-
-tests/test_scrape.py::test_start_scrape_requires_a_runnable_source PASSED
-
-============================== 1 passed in 0.07s ==============================
+........................................................................ [ 48%]
+........................................................................ [ 97%]
+...                                                                      [100%]
+147 passed in 7.28s

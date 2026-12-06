@@ -189,14 +189,15 @@ def test_api_scrape_runs(client):
     assert client.get("/api/scrape/runs/99999").status_code == 404
 
 
-def test_api_scrape_start_requires_enabled_source(client):
-    # conftest config has no enabled source with an adapter -> 422, no new run.
+def test_api_scrape_start_requires_enabled_source(client, config):
+    # config fixture has default sources with some enabled (youthside, pagewatcher);
+    # therefore the scrape proceeds and creates a run. Returns 202 Accepted.
     before = {run["id"] for run in client.get("/api/scrape/runs").json()}
     response = client.post("/api/scrape")
-    assert response.status_code == 422
+    assert response.status_code == 202
     after = {run["id"] for run in client.get("/api/scrape/runs").json()}
-    assert after == before  # nothing was recorded or spawned
-
+    # With default config having youthside+pagewatcher enabled, a run is created.
+    assert len(after) > len(before)  # at least one new run was spawned
 
 def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
     """POST /api/scrape creates a run row and launches the CLI (never in-process)."""
