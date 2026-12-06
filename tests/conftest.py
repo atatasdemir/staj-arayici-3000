@@ -26,7 +26,6 @@ def config(tmp_path) -> Config:
         default_config(),
         db_path=tmp_path / "test.db",
         seed_demo_data=True,
-        auth_password="s3cret",
         config_path=None,
     )
 

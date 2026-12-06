@@ -36,6 +36,12 @@ from internhunt.schemas import (
     ScrapeStartOut,
     StatusLiteral,
 )
+from internhunt.security import (
+    get_current_user,
+    get_current_user_dependency,
+    is_enabled as auth_is_enabled,
+    password_matches,
+)
 
 api_router = APIRouter(prefix="/api")
 
@@ -57,6 +63,7 @@ def listing_filters(
     city: Annotated[str | None, Query(description="substring of location")] = None,
     status: StatusLiteral | None = None,
     new_only: Annotated[bool, Query(description="only status=new")] = False,
+    since: Annotated[str | None, Query(description="only listings with first_seen since ISO timestamp")] = None,
     starred: bool | None = None,
     sort: Annotated[str, Query(description="first_seen|last_seen|posted_date|deadline|title|company")]
     = "first_seen",
@@ -69,6 +76,7 @@ def listing_filters(
         "city": city,
         "status": status,
         "new_only": new_only,
+        "since": since,
         "starred": starred,
         "sort": sort,
         "order": order,
@@ -89,7 +97,11 @@ def _get_or_404(db: Database, listing_id: int) -> dict:
 
 
 @api_router.get("/listings", response_model=ListingListOut, tags=["listings"])
-def api_list_listings(request: Request, filters: FiltersDep) -> dict:
+def api_list_listings(request: Request, filters: Annotated[dict, Depends(listing_filters)]) -> dict:
+    # If auth is enabled, ensure the user is authenticated
+    user = get_current_user(request)
+    if auth_is_enabled() and user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
     items = _db(request).list_listings(**filters)
     return {"total": len(items), "items": items}
 
@@ -229,6 +241,13 @@ def api_start_scrape(request: Request) -> dict:
 def api_config(request: Request) -> dict:
     """Effective configuration (env vars applied). Never exposes the password."""
     return request.app.state.config.to_public_dict()
+
+
+@api_router.post("/config/reminders/dismiss")
+def api_dismiss_reminders(request: Request) -> dict:
+    """Dismiss the reminders banner (POST from UI)."""
+    request.app.state.config.clear_reminders_cache()
+    return {"ok": True}
 
 
 @api_router.get("/health", response_model=HealthOut, tags=["config"])

@@ -1,0 +1,11 @@
+ImportError while loading conftest 'C:\Users\atata\Documents\GitHub\staj-arayici-3000\tests\conftest.py'.
+tests\conftest.py:11: in <module>
+    from internhunt.app import create_app
+src\internhunt\app.py:20: in <module>
+    from internhunt.api import api_router
+src\internhunt\api.py:39: in <module>
+    from internhunt.security import (
+E     File "C:\Users\atata\Documents\GitHub\staj-arayici-3000\src\internhunt\security.py", line 122
+E       form = await request.form()
+E              ^^^^^^^^^^^^^^^^^^^^
+E   SyntaxError: 'await' outside async function

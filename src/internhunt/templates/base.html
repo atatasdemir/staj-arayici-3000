@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/static/pico.min.css" />
   <link rel="stylesheet" href="/static/app.css" />
   <script src="/static/htmx.min.js" defer></script>
+  <link rel="manifest" href="/manifest.webmanifest" />
 </head>
 <body>
   <header class="container">
@@ -44,6 +45,38 @@
       }
       window.setTimeout(() => { button.textContent = original; }, 1500);
     });
+
+    // Dismiss reminders banner
+    document.addEventListener("click", async (event) => {
+      const button = event.target.closest("#dismiss-reminders");
+      if (!button) return;
+      try {
+        const response = await fetch("/api/config/reminders/dismiss", {
+          method: "POST",
+          headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        if (response.ok) {
+          // Remove the banner from the DOM
+          const banner = button.closest("[class*='bg-info']");
+          if (banner) banner.remove();
+        }
+      } catch (err) {
+        // Fallback: just hide the banner by setting display none
+        const banner = button.closest("[class*='bg-info']");
+        if (banner) banner.style.display = "none";
+      }
+    });
+
+    // Register service worker for API caching (if supported)
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").then((reg) => {
+          console.log("SW registered: ", reg);
+        }).catch((err) => {
+          console.log("SW registration failed: ", err);
+        });
+      });
+    }
   </script>
 </body>
 </html>

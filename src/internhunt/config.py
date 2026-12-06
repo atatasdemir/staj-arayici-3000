@@ -94,6 +94,10 @@ class Config:
             "config_path": str(self.config_path) if self.config_path else None,
         }
 
+    def clear_reminders_cache(self) -> "Config":
+        """Return a new Config with reminders cleared (dismissed)."""
+        return replace(self, reminders=[])
+
 
 def default_config() -> Config:
     """Built-in defaults, ignoring config.yaml and the environment."""

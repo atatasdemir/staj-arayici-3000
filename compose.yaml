@@ -1,0 +1,28 @@
+services:
+  internhunt:
+    build:
+      context: .
+      dockerfile: Containerfile
+    container_name: internhunt
+    restart: unless-stopped
+    # Networking: private by default; expose to host only if explicitly needed
+    # network_mode: host
+    # ports:
+    #   - "8000:8000"
+    # Volumes for persistent data and config
+    volumes:
+      - ./data:/app/data:rw
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - INTERNHUNT_ENV=production
+      # Uncomment and set if you want password auth:
+      # - INTERNHUNT_AUTH_PASSWORD=your_secure_password
+      # - INTERNHUNT_KEYWORDS=["makine mühendisliği stajı","mechanical engineering intern"]
+      # - INTERNHUNT_CITIES=["İstanbul","Ankara"]
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from internhunt.config import default_config
+from internhunt.app import create_app
+
 
 # ----------------------------------------------------------------- UI pages
 
@@ -282,7 +285,16 @@ def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
         assert runs[0]["status"] == "failed"
 
 
-def test_api_config_redacts_password(client):
+def test_api_config_redacts_password():
+    # Test that auth password is redacted from config API when configured
+    from fastapi.testclient import TestClient
+
+    cfg = replace(
+        default_config(),
+        auth_password="s3cret",
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
     response = client.get("/api/config")
     assert response.status_code == 200
     data = response.json()

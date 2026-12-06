@@ -5,6 +5,20 @@
   <h1>İlanlar <small class="meta">({{ listings|length }} sonuç)</small></h1>
 </header>
 
+{% if config and config.reminders %}
+<div class="bg-info text-info px-3 py-2 rounded mb-3" style="animation: fadeIn 0.5s ease-forward;">
+  <div class="flex items-center justify-between">
+    <strong>Hatırlatmalar</strong>
+    <button class="btn btn-sm btn-ghost text-info" id="dismiss-reminders">Kapat</button>
+  </div>
+  <ul class="list-disc list-inside mt-1">
+    {% for reminder in config.reminders %}
+      <li>{{ reminder }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <details class="import-box">
   <summary>URL ile ilan ekle</summary>
   <p class="meta">LinkedIn public iş ilanı URL'si (<code>/jobs/view/...</code>) veya JobPosting JSON-LD/OpenGraph içeren bir ilan sayfası yapıştırın. Giriş/CAPTCHA aşılmaz; engellenirse hata gösterilir.</p>

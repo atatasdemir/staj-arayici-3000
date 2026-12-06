@@ -1,0 +1,7 @@
+<div id="login-result" class="login-result" {% if ok %}hx-swap-oob="true"{% endif %}>
+  {% if message %}
+    <p class="{% if ok %}notice-ok{% else %}notice-error{% endif %}">
+      {{ message }}
+    </p>
+  {% endif %}
+</div>

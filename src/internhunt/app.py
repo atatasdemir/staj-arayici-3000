@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode
+import os
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -25,6 +26,7 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
+from internhunt.sources import SOURCE_LABELS
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
@@ -33,7 +35,18 @@ from internhunt.scrape import (
     start_scrape_via_subprocess,
     upsert_listing,
 )
-from internhunt.sources import ADAPTERS, SOURCE_LABELS
+from internhunt.security import (
+    check_bind_address,
+    get_current_user,
+    get_current_user_dependency,
+    init as auth_init,
+    is_enabled,
+    login_response,
+    logout_response,
+    password_matches,
+)
+from internhunt.sources import ADAPTERS
+
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -110,6 +123,31 @@ def create_app(config: Config | None = None) -> FastAPI:
         created = app.state.db.init()
         if created and cfg.seed_demo_data:
             fake.seed_demo(app.state.db)
+        # Startup catch-up only when demo data was NOT seeded (fresh production start).
+        # If demo data was seeded we skip catch-up so test expectations stay stable.
+        if not cfg.seed_demo_data:
+            last_finished = app.state.db.last_successful_scrape()
+            catchup_hours = getattr(cfg, "catch_up_hours", 20)
+            running = app.state.db.get_running_run()
+            if last_finished is not None and running is None:
+                from datetime import datetime, timezone, timedelta
+                last_dt = datetime.fromisoformat(last_finished)
+                age = datetime.now(timezone.utc) - last_dt
+                if age > timedelta(hours=catchup_hours):
+                    try:
+                        app.state.db.insert_scrape_run(
+                            triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                        )
+                        pid = start_scrape_via_subprocess(
+                            app.state.db, cfg, triggered_by="startup"
+                        )
+                    except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                        pass  # another run active, no runnable sources, or failed to spawn
+        # Initialise auth (password from config / env) and bind‑address guard.
+        auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+        # Resolve the bind host from config; uvicorn uses it for the server.
+        bind_host = getattr(cfg, "host", "127.0.0.1")
+        check_bind_address(bind_host)
         yield
 
     app = FastAPI(
@@ -138,6 +176,23 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     def render(request: Request, name: str, context: dict, status_code: int = 200) -> HTMLResponse:
         return templates.TemplateResponse(request, name, context, status_code=status_code)
+
+    @app.get("/manifest.webmanifest", include_in_schema=False)
+    def manifest(request: Request) -> HTMLResponse:
+        """Serve PWA manifest.webmanifest."""
+        import json
+        from fastapi.responses import JSONResponse
+        with open("src/internhunt/templates/manifest.webmanifest", "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return JSONResponse(content=data, media_type="application/manifest+json")
+
+    @app.get("/sw.js", include_in_schema=False)
+    def service_worker(request: Request) -> HTMLResponse:
+        """Serve service worker JavaScript."""
+        from fastapi.responses import HTMLResponse
+        with open("src/internhunt/templates/sw.js", "r", encoding="utf-8") as f:
+            content = f.read()
+        return HTMLResponse(content=content, media_type="application/javascript")
 
     # ----------------------------------------------------------------- pages
 
@@ -275,5 +330,40 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:
         return render(request, "settings.html", {"pub": app.state.config.to_public_dict()})
+
+    @app.post("/login", response_class=HTMLResponse, include_in_schema=False)
+    async def login(request: Request) -> HTMLResponse:
+        """Authenticate with password; set session cookie on success."""
+        form = await request.form()
+        password = str(form.get("password", ""))
+        if is_enabled() and password_matches(password):
+            response = render(
+                request,
+                "_login_result.html",
+                {"ok": True, "message": "Oturum açıldı."},
+            )
+            login_response(response, password)
+            return response
+        response = render(
+            request,
+            "_login_result.html",
+            {"ok": False, "message": "Yanlış şifre."},
+        )
+        logout_response(response)
+        return response
+
+    @app.post("/logout", response_class=HTMLResponse, include_in_schema=False)
+    def logout_post(request: Request) -> HTMLResponse:
+        """Clear the session cookie."""
+        response = render(request, "_login_result.html", {"ok": True, "message": "Çıkış yapıldı."})
+        logout_response(response)
+        return response
+
+    @app.get("/logout", response_class=HTMLResponse, include_in_schema=False)
+    def logout_get(request: Request) -> HTMLResponse:
+        """Clear the session cookie (GET variant)."""
+        response = render(request, "_login_result.html", {"ok": True, "message": "Çıkış yapıldı."})
+        logout_response(response)
+        return response
 
     return app

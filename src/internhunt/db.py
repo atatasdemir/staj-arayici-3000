@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -127,11 +128,28 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _norm_turkish(value: str) -> str:
+    """Normalize Turkish/Latin diacritics for stable cross-source dedupe hashing.
+
+    - NFKD folds compatibility characters (e.g. ﬁ → fi, ﬂ → fl).
+    - After removing combining marks, casefold() lowercases broadly.
+    - Then explicitly map Turkish dotless/i dotted distinctions so that
+      ``İ`` (U+0130) and ``I`` (U+0131) normalize to the same base form.
+    """
+    folded = unicodedata.normalize("NFKD", value)
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    # Map Turkish special case: İ (U+0130) → I, i → i (already handled by casefold,
+    # but we explicit-map to be deterministic across locales).
+    stripped = stripped.replace("\u0130", "\u0049")  # İ -> I
+    stripped = stripped.replace("\u0131", "\u0069")  # i -> i (dotless I)
+    return " ".join(stripped.casefold().split())
+
+
 def make_dedupe_key(company: str, title: str, location: str) -> str:
     """Normalized company|title|location identity used to merge cross-source duplicates."""
 
     def norm(value: str) -> str:
-        return " ".join((value or "").casefold().split())
+        return _norm_turkish(value)
 
     return "|".join(norm(part) for part in (company, title, location))
 
@@ -301,6 +319,7 @@ class Database:
         city: str | None = None,
         status: str | None = None,
         new_only: bool = False,
+        since: str | None = None,
         starred: bool | None = None,
         kind: str | None = None,
         sort: str = "first_seen",
@@ -324,6 +343,9 @@ class Database:
             params.append(status)
         if new_only:
             clauses.append("status = 'new'")
+        if since:
+            clauses.append("first_seen >= ?")
+            params.append(since)
         if starred is True:
             clauses.append("starred = 1")
         elif starred is False:
@@ -489,6 +511,15 @@ class Database:
                 "ORDER BY id DESC LIMIT 1"
             ).fetchone()
         return dict(row) if row else None
+
+    def get_last_successful_run_started_at(self) -> str | None:
+        """Return the started_at timestamp of the most recent 'success' run, or None."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT started_at FROM scrape_runs WHERE status = 'success' "
+                "ORDER BY started_at DESC LIMIT 1"
+            ).fetchone()
+        return row["started_at"] if row else None
 
     def update_scrape_run(
         self, run_id: int, *, status: str | None = None, finished_at: str | None = None

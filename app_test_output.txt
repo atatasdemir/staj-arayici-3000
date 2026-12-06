@@ -1,0 +1,39 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 29 items
+
+tests/test_app.py::test_root_redirects_to_listings PASSED                [  3%]
+tests/test_app.py::test_listings_page_renders_demo_cards PASSED          [  6%]
+tests/test_app.py::test_listings_htmx_partial_has_no_page_shell PASSED   [ 10%]
+tests/test_app.py::test_listings_status_filter PASSED                    [ 13%]
+tests/test_app.py::test_detail_page_and_partial PASSED                   [ 17%]
+tests/test_app.py::test_detail_missing_listing_is_404 PASSED             [ 20%]
+tests/test_app.py::test_status_form_updates_listing PASSED               [ 24%]
+tests/test_app.py::test_status_form_rejects_unknown_status PASSED        [ 27%]
+tests/test_app.py::test_notes_form_saves_notes PASSED                    [ 31%]
+tests/test_app.py::test_star_toggle_from_list PASSED                     [ 34%]
+tests/test_app.py::test_star_toggle_from_detail PASSED                   [ 37%]
+tests/test_app.py::test_scrape_page_shows_history_and_errors PASSED      [ 41%]
+tests/test_app.py::test_scrape_refresh_returns_panel_fragment PASSED     [ 44%]
+tests/test_app.py::test_settings_page_shows_effective_config PASSED      [ 48%]
+tests/test_app.py::test_static_assets_are_served PASSED                  [ 51%]
+tests/test_app.py::test_api_listings_returns_all_fields PASSED           [ 55%]
+tests/test_app.py::test_api_listings_filters PASSED                      [ 58%]
+tests/test_app.py::test_api_listing_detail_and_404 PASSED                [ 62%]
+tests/test_app.py::test_api_patch_updates_and_signals_htmx PASSED        [ 65%]
+tests/test_app.py::test_api_patch_validation_and_404 PASSED              [ 68%]
+tests/test_app.py::test_api_scrape_runs PASSED                           [ 72%]
+tests/test_app.py::test_api_scrape_start_requires_enabled_source PASSED  [ 75%]
+tests/test_app.py::test_api_scrape_start_spawns_subprocess PASSED        [ 79%]
+tests/test_app.py::test_scrape_ui_button_spawns_and_panel_polls PASSED   [ 82%]
+tests/test_app.py::test_api_scrape_start_spawn_failure_is_500 PASSED     [ 86%]
+tests/test_app.py::test_api_config_redacts_password PASSED               [ 89%]
+tests/test_app.py::test_api_health PASSED                                [ 93%]
+tests/test_app.py::test_openapi_documents_everything PASSED              [ 96%]
+tests/test_app.py::test_csv_export_of_filtered_view PASSED               [100%]
+
+============================= 29 passed in 3.61s ==============================

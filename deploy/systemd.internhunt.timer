@@ -1,0 +1,10 @@
+[Unit]
+Description=Run InternHunt scraper daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelay=30min
+
+[Install]
+WantedBy=timers.target

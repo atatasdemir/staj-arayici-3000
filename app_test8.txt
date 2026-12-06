@@ -1,0 +1,2245 @@
+EEEEEEEEEEEEEEEEEEEEEEFFFEEEE                                            [100%]
+=================================== ERRORS ====================================
+______________ ERROR at setup of test_root_redirects_to_listings ______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+___________ ERROR at setup of test_listings_page_renders_demo_cards ___________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_______ ERROR at setup of test_listings_htmx_partial_has_no_page_shell ________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+________________ ERROR at setup of test_listings_status_filter ________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_______________ ERROR at setup of test_detail_page_and_partial ________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+____________ ERROR at setup of test_detail_missing_listing_is_404 _____________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_____________ ERROR at setup of test_status_form_updates_listing ______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+__________ ERROR at setup of test_status_form_rejects_unknown_status __________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+________________ ERROR at setup of test_notes_form_saves_notes ________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+________________ ERROR at setup of test_star_toggle_from_list _________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_______________ ERROR at setup of test_star_toggle_from_detail ________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_________ ERROR at setup of test_scrape_page_shows_history_and_errors _________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+________ ERROR at setup of test_scrape_refresh_returns_panel_fragment _________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_________ ERROR at setup of test_settings_page_shows_effective_config _________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_______________ ERROR at setup of test_static_assets_are_served _______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+___________ ERROR at setup of test_api_listings_returns_all_fields ____________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_________________ ERROR at setup of test_api_listings_filters _________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+______________ ERROR at setup of test_api_listing_detail_and_404 ______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+__________ ERROR at setup of test_api_patch_updates_and_signals_htmx __________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_____________ ERROR at setup of test_api_patch_validation_and_404 _____________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+___________________ ERROR at setup of test_api_scrape_runs ____________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_______ ERROR at setup of test_api_scrape_start_requires_enabled_source _______
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_____________ ERROR at setup of test_api_config_redacts_password ______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+______________________ ERROR at setup of test_api_health ______________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_____________ ERROR at setup of test_openapi_documents_everything _____________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_____________ ERROR at setup of test_csv_export_of_filtered_view ______________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    @pytest.fixture
+    def app(config: Config):
+>       return create_app(config)
+               ^^^^^^^^^^^^^^^^^^
+
+tests\conftest.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+================================== FAILURES ===================================
+___________________ test_api_scrape_start_spawns_subprocess ___________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x000001273906FEC0>
+
+    def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
+        """POST /api/scrape creates a run row and launches the CLI (never in-process)."""
+        from fastapi.testclient import TestClient
+    
+        from internhunt.app import create_app
+    
+        cfg = replace(config, sources={"youthall": True})
+        spawned: list[tuple[int, str]] = []
+    
+        def fake_spawn(run_id: int, triggered_by: str = "manual") -> int:
+            spawned.append((run_id, triggered_by))
+            return 4242
+    
+        monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", fake_spawn)
+    
+>       with TestClient(create_app(cfg)) as scrape_client:
+                        ^^^^^^^^^^^^^^^
+
+tests\test_app.py:217: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...et', sources={'youthall': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+________________ test_scrape_ui_button_spawns_and_panel_polls _________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000012739033CB0>
+
+    def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
+        """'Scrape now' returns the panel in running state with 3s HTMX polling."""
+        from fastapi.testclient import TestClient
+    
+        from internhunt.app import create_app
+    
+        cfg = replace(config, sources={"youthall": True})
+        monkeypatch.setattr(
+            "internhunt.scrape.spawn_scrape_process",
+            lambda run_id, triggered_by="manual": 777,
+        )
+    
+>       with TestClient(create_app(cfg)) as scrape_client:
+                        ^^^^^^^^^^^^^^^
+
+tests\test_app.py:248: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...et', sources={'youthall': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+_________________ test_api_scrape_start_spawn_failure_is_500 __________________
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...de': True, 'pagewatcher': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000012739032060>
+
+    def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
+        from fastapi.testclient import TestClient
+    
+        from internhunt.app import create_app
+    
+        cfg = replace(config, sources={"youthall": True})
+    
+        def boom(run_id: int, triggered_by: str = "manual") -> int:
+            raise OSError("cannot fork")
+    
+        monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", boom)
+    
+>       with TestClient(create_app(cfg)) as scrape_client:
+                        ^^^^^^^^^^^^^^^
+
+tests\test_app.py:276: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+config = Config(keywords=['makine m\xfchendisli\u011fi staj\u0131', 'mechanical engineering intern', 'staj', 'otomotiv staj', '\xfcretim m\xfchend...et', sources={'youthall': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=True, config_path=None)
+
+    def create_app(config: Config | None = None) -> FastAPI:
+        cfg = config or load_config()
+    
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            created = app.state.db.init()
+            if created and cfg.seed_demo_data:
+                fake.seed_demo(app.state.db)
+            # Startup catch-up only when demo data was NOT seeded (fresh production start).
+            # If demo data was seeded we skip catch-up so test expectations stay stable.
+            if not cfg.seed_demo_data:
+                last_finished = app.state.db.last_successful_scrape()
+                catchup_hours = getattr(cfg, "catch_up_hours", 20)
+                running = app.state.db.get_running_run()
+                if last_finished is not None and running is None:
+                    from datetime import datetime, timezone, timedelta
+                    last_dt = datetime.fromisoformat(last_finished)
+                    age = datetime.now(timezone.utc) - last_dt
+                    if age > timedelta(hours=catchup_hours):
+                        try:
+                            app.state.db.insert_scrape_run(
+                                triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
+                            )
+                            pid = start_scrape_via_subprocess(
+                                app.state.db, cfg, triggered_by="startup"
+                            )
+                        except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+                            pass  # another run active, no runnable sources, or failed to spawn
+            # Initialise auth (password from config / env) and bind\u2011address guard.
+            auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
+            # Resolve the bind host from config; uvicorn uses it for the server.
+            bind_host = getattr(cfg, "host", "127.0.0.1")
+            check_bind_address(bind_host)
+            yield
+    
+        app = FastAPI(
+            title="InternHunt API",
+            version="0.1.0",
+            description=(
+                "Personal internship finder. The web UI is server-rendered; every "
+                "action it performs is also available as JSON here. "
+                "The database also holds personal notes and application statuses."
+            ),
+            lifespan=lifespan,
+        )
+        app.state.config = cfg
+        app.state.db = Database(cfg.db_path)
+    
+        app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+        app.include_router(api_router)
+    
+        templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+        templates.env.globals.update(
+            status_labels=STATUS_LABELS,
+>           source_labels=SOURCE_LABELS,
+                          ^^^^^^^^^^^^^
+            config=cfg,
+        )
+E       NameError: name 'SOURCE_LABELS' is not defined
+
+src\internhunt\app.py:168: NameError
+=========================== short test summary info ===========================
+FAILED tests/test_app.py::test_api_scrape_start_spawns_subprocess - NameError...
+FAILED tests/test_app.py::test_scrape_ui_button_spawns_and_panel_polls - Name...
+FAILED tests/test_app.py::test_api_scrape_start_spawn_failure_is_500 - NameEr...
+ERROR tests/test_app.py::test_root_redirects_to_listings - NameError: name 'S...
+ERROR tests/test_app.py::test_listings_page_renders_demo_cards - NameError: n...
+ERROR tests/test_app.py::test_listings_htmx_partial_has_no_page_shell - NameE...
+ERROR tests/test_app.py::test_listings_status_filter - NameError: name 'SOURC...
+ERROR tests/test_app.py::test_detail_page_and_partial - NameError: name 'SOUR...
+ERROR tests/test_app.py::test_detail_missing_listing_is_404 - NameError: name...
+ERROR tests/test_app.py::test_status_form_updates_listing - NameError: name '...
+ERROR tests/test_app.py::test_status_form_rejects_unknown_status - NameError:...
+ERROR tests/test_app.py::test_notes_form_saves_notes - NameError: name 'SOURC...
+ERROR tests/test_app.py::test_star_toggle_from_list - NameError: name 'SOURCE...
+ERROR tests/test_app.py::test_star_toggle_from_detail - NameError: name 'SOUR...
+ERROR tests/test_app.py::test_scrape_page_shows_history_and_errors - NameErro...
+ERROR tests/test_app.py::test_scrape_refresh_returns_panel_fragment - NameErr...
+ERROR tests/test_app.py::test_settings_page_shows_effective_config - NameErro...
+ERROR tests/test_app.py::test_static_assets_are_served - NameError: name 'SOU...
+ERROR tests/test_app.py::test_api_listings_returns_all_fields - NameError: na...
+ERROR tests/test_app.py::test_api_listings_filters - NameError: name 'SOURCE_...
+ERROR tests/test_app.py::test_api_listing_detail_and_404 - NameError: name 'S...
+ERROR tests/test_app.py::test_api_patch_updates_and_signals_htmx - NameError:...
+ERROR tests/test_app.py::test_api_patch_validation_and_404 - NameError: name ...
+ERROR tests/test_app.py::test_api_scrape_runs - NameError: name 'SOURCE_LABEL...
+ERROR tests/test_app.py::test_api_scrape_start_requires_enabled_source - Name...
+ERROR tests/test_app.py::test_api_config_redacts_password - NameError: name '...
+ERROR tests/test_app.py::test_api_health - NameError: name 'SOURCE_LABELS' is...
+ERROR tests/test_app.py::test_openapi_documents_everything - NameError: name ...
+ERROR tests/test_app.py::test_csv_export_of_filtered_view - NameError: name '...
+3 failed, 26 errors in 0.33s
