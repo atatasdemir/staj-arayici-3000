@@ -1,0 +1,25 @@
+........................................................................ [ 48%]
+.........................................................F.............. [ 97%]
+...                                                                      [100%]
+================================== FAILURES ===================================
+________________ test_start_scrape_requires_a_runnable_source _________________
+
+db = <internhunt.db.Database object at 0x000001AFE3A96840>
+cfg = Config(keywords=['staj'], cities=['\u0130stanbul'], reminders=[{'name': 'Ulusal Staj Program\u0131', 'url': 'https://ulusalstajp...ll': True, 'kariyernet': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=False, config_path=None)
+
+    def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
+        with pytest.raises(NoRunnableSources):
+            start_scrape_via_subprocess(db, replace(cfg, sources={}))
+        assert db.list_scrape_runs() == []  # nothing created
+    
+        # Enabled but adapter-less sources are reported too.
+>       with pytest.raises(NoRunnableSources, match="no adapter"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE NoRunnableSources
+
+tests\test_scrape.py:340: Failed
+---------------------------- Captured stdout call -----------------------------
+[web] scrape run #1 spawned pid=12440
+=========================== short test summary info ===========================
+FAILED tests/test_scrape.py::test_start_scrape_requires_a_runnable_source - F...
+1 failed, 146 passed in 6.25s

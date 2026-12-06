@@ -37,6 +37,13 @@ delay_seconds:
 # User Agreement prohibits scraping/bots/circumvention - public/logged-out
 # adapter exists for knowing manual use, but expect 429/authwalls; prefer the
 # Add-by-URL fallback. Enable knowingly (see AGENTS.md).
+# anbean ships DISABLED: terms pages returned 404 (unverifiable); robots allows
+# public listing pages. Enable knowingly (see AGENTS.md).
+# kampusum ships DISABLED: robots includes Content-Signal ai-train/input=no and
+# terms page had no explicit scraping-ban text (only copyright notice) but was
+# not fully verified; enable knowingly (see AGENTS.md).
+# eleman ships DISABLED: terms pages returned 404 (unverifiable); robots allows
+# public job pages. Enable knowingly (see AGENTS.md).
 # The rest are false because their adapters arrive in later milestones.
 sources:
   youthall: false

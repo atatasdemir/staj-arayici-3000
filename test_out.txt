@@ -1,0 +1,92 @@
+........................................................................ [ 46%]
+...F.................................................F...........F...... [ 92%]
+...........                                                              [100%]
+================================== FAILURES ===================================
+_________________________ test_extract_contacts_basic _________________________
+
+    def test_extract_contacts_basic():
+        """Test BASVURU \u0130\xc7\u0130N extraction and contact decoding."""
+        html = load("kampusum_detail.html")
+        email, phone, basvuru = extract_contacts(html)
+        # BASVURU ICIN line should be captured from the page content
+>       assert basvuru != ""  # At minimum, the BASVURU line should be present
+        ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert '' != ''
+
+tests\test_kampusum.py:75: AssertionError
+_____ test_upsert_cross_source_merge_preserves_first_seen_and_user_fields _____
+
+db = <internhunt.db.Database object at 0x000001DE23A953A0>
+
+    def test_upsert_cross_source_merge_preserves_first_seen_and_user_fields(db: Database):
+        """Test that cross-source merge preserves first_seen and user-edited fields."""
+        # Listing from youthall (first source, establishes first_seen)
+        upsert_listing(db, make_listing(), "youthall")
+        # Find the listing ID by querying the database
+        rows = db.list_listings()
+        listing_id = rows[0]["id"]
+        # Set status to preserve before merge
+        db.update_listing(listing_id, status="saved", notes="youthhall notlar", starred=True)
+        # Now merge with a listing from kariyernet that has richer description
+        # but the same dedupe key (same company+title+location, different URL handled via source_urls)
+>       kariyernet_listing = make_listing(
+            title="Makine Stajyeri",
+            company="?rnek A.S.",
+            location="Istanbul",
+            url="https://other.example.com/ilan/1",  # different URL but same company+title+location
+            description="Zengin A?klama from kariyernet",
+            contact_email="kariyer@example.com",
+            status="saved",
+            notes="kariyernet notlar",
+            starred=False,
+        )
+
+tests\test_scrape.py:234: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+overrides = {'title': 'Makine Stajyeri', 'company': '?rnek A.S.', 'location': 'Istanbul', 'url': 'https://other.example.com/ilan/1', ...}
+
+    def make_listing(**overrides) -> Listing:
+        data = dict(
+            title="Makine Stajyeri",
+            company="\xd6rnek A.\u015e.",
+            location="\u0130stanbul",
+            url="https://example.com/ilan/1",
+            apply_url="https://example.com/ilan/1/apply",
+            posted_date="2026-11-01",
+            deadline="2026-12-01",
+            employment_type="Internship",
+            description="Ger\xe7ek a\xe7\u0131klama.",
+            contact_email="",
+            contact_phone="",
+            company_url="https://example.com",
+        )
+        data.update(overrides)
+>       return Listing(**data)
+               ^^^^^^^^^^^^^^^
+E       TypeError: Listing.__init__() got an unexpected keyword argument 'status'
+
+tests\test_scrape.py:71: TypeError
+________________ test_start_scrape_requires_a_runnable_source _________________
+
+db = <internhunt.db.Database object at 0x000001DE23B4F860>
+cfg = Config(keywords=['staj'], cities=['\u0130stanbul'], reminders=[{'name': 'Ulusal Staj Program\u0131', 'url': 'https://ulusalstajp...ll': True, 'kariyernet': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=False, config_path=None)
+
+    def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
+        with pytest.raises(NoRunnableSources):
+            start_scrape_via_subprocess(db, replace(cfg, sources={}))
+        assert db.list_scrape_runs() == []  # nothing created
+    
+        # Enabled but adapter-less sources are reported too.
+>       with pytest.raises(NoRunnableSources, match="no adapter"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE NoRunnableSources
+
+tests\test_scrape.py:402: Failed
+---------------------------- Captured stdout call -----------------------------
+[web] scrape run #1 spawned pid=20452
+=========================== short test summary info ===========================
+FAILED tests/test_kampusum.py::test_extract_contacts_basic - AssertionError: ...
+FAILED tests/test_scrape.py::test_upsert_cross_source_merge_preserves_first_seen_and_user_fields
+FAILED tests/test_scrape.py::test_start_scrape_requires_a_runnable_source - F...
+3 failed, 152 passed in 8.18s

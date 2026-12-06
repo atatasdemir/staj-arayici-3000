@@ -1,0 +1,124 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0
+collected 156 items
+
+tests\test_anbean.py ...........                                         [  7%]
+tests\test_app.py .............................                          [ 25%]
+tests\test_config.py .........                                           [ 31%]
+tests\test_db.py ...........                                             [ 38%]
+tests\test_eleman.py ..........                                          [ 44%]
+tests\test_kampusum.py .....F........                                    [ 53%]
+tests\test_kariyernet.py ................                                [ 64%]
+tests\test_linkedin.py .................                                 [ 75%]
+tests\test_scrape.py ........F.F..........F...                           [ 91%]
+tests\test_youthall.py ..............                                    [100%]
+
+================================== FAILURES ===================================
+_________________________ test_extract_contacts_basic _________________________
+
+    def test_extract_contacts_basic():
+        """Test BASVURU \u0130\xc7\u0130N extraction and contact decoding."""
+        html = load("kampusum_detail.html")
+        email, phone, basvuru = extract_contacts(html)
+        # BASVURU ICIN line should be captured from the page content
+>       assert basvuru != ""  # At minimum, the BASVURU line should be present
+        ^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert '' != ''
+
+tests\test_kampusum.py:75: AssertionError
+_____ test_upsert_cross_source_merge_preserves_first_seen_and_user_fields _____
+
+db = <internhunt.db.Database object at 0x000002B3CB8F6F60>
+
+    def test_upsert_cross_source_merge_preserves_first_seen_and_user_fields(db: Database):
+        """Test that cross-source merge preserves first_seen and user-edited fields."""
+        # Listing from youthall (first source, establishes first_seen)
+        upsert_listing(db, make_listing(), "youthall")
+        # Find the listing ID by querying the database
+        rows = db.list_listings()
+        listing_id = rows[0]["id"]
+        # Now merge with a listing from kariyernet that has richer description
+        # but the same dedupe key (same company+title+location, different URL handled via source_urls)
+>       kariyernet_listing = make_listing(
+            title="Makine Stajyeri",
+            company="?rnek A.S.",
+            location="Istanbul",
+            url="https://other.example.com/ilan/1",  # different URL but same company+title+location
+            description="Zengin A?klama from kariyernet",
+            contact_email="kariyer@example.com",
+            status="saved",
+            notes="kariyernet notlar",
+            starred=False,
+        )
+
+tests\test_scrape.py:232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+overrides = {'title': 'Makine Stajyeri', 'company': '?rnek A.S.', 'location': 'Istanbul', 'url': 'https://other.example.com/ilan/1', ...}
+
+    def make_listing(**overrides) -> Listing:
+        data = dict(
+            title="Makine Stajyeri",
+            company="\xd6rnek A.\u015e.",
+            location="\u0130stanbul",
+            url="https://example.com/ilan/1",
+            apply_url="https://example.com/ilan/1/apply",
+            posted_date="2026-11-01",
+            deadline="2026-12-01",
+            employment_type="Internship",
+            description="Ger\xe7ek a\xe7\u0131klama.",
+            contact_email="",
+            contact_phone="",
+            company_url="https://example.com",
+        )
+        data.update(overrides)
+>       return Listing(**data)
+               ^^^^^^^^^^^^^^^
+E       TypeError: Listing.__init__() got an unexpected keyword argument 'status'
+
+tests\test_scrape.py:71: TypeError
+_____ test_upsert_cross_source_merge_different_dedupe_keys_keep_separate ______
+
+db = <internhunt.db.Database object at 0x000002B3CB8F7350>
+
+    def test_upsert_cross_source_merge_different_dedupe_keys_keep_separate(db: Database):
+        """Test that different dedupe keys keep listings separate."""""
+        # Different title
+        upsert_listing(db, make_listing(title="Makine Stajyeri", company="Company A"), "youthall")
+        # Different company AND different location
+        upsert_listing(db, make_listing(title="Endustri Stajari", company="Company B", location="Ankara"), "kariyernet")
+        rows = db.list_listings()
+>       assert len(rows) == 2  # separate listings
+        ^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert 1 == 2
+E        +  where 1 = len([{'id': 1, 'kind': 'listing', 'title': 'Endustri Stajari', 'company': 'Company B', ...}])
+
+tests\test_scrape.py:279: AssertionError
+________________ test_start_scrape_requires_a_runnable_source _________________
+
+db = <internhunt.db.Database object at 0x000002B3CB9BB2F0>
+cfg = Config(keywords=['staj'], cities=['\u0130stanbul'], reminders=[{'name': 'Ulusal Staj Program\u0131', 'url': 'https://ulusalstajp...ll': True, 'kariyernet': True}, youthside_slugs=['anadolu-isuzu'], watchers=[], seed_demo_data=False, config_path=None)
+
+    def test_start_scrape_requires_a_runnable_source(db: Database, cfg):
+        with pytest.raises(NoRunnableSources):
+            start_scrape_via_subprocess(db, replace(cfg, sources={}))
+        assert db.list_scrape_runs() == []  # nothing created
+    
+        # Enabled but adapter-less sources are reported too.
+>       with pytest.raises(NoRunnableSources, match="no adapter"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       Failed: DID NOT RAISE NoRunnableSources
+
+tests\test_scrape.py:418: Failed
+---------------------------- Captured stdout call -----------------------------
+[web] scrape run #1 spawned pid=10196
+=========================== short test summary info ===========================
+FAILED tests/test_kampusum.py::test_extract_contacts_basic - AssertionError: ...
+FAILED tests/test_scrape.py::test_upsert_cross_source_merge_preserves_first_seen_and_user_fields
+FAILED tests/test_scrape.py::test_upsert_cross_source_merge_different_dedupe_keys_keep_separate
+FAILED tests/test_scrape.py::test_start_scrape_requires_a_runnable_source - F...
+======================== 4 failed, 152 passed in 6.44s ========================

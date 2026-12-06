@@ -24,20 +24,26 @@ SOURCE_LABELS: dict[str, str] = {
 }
 
 # Every known source is enabled unless config.yaml says otherwise - except
-# youthall, which ships disabled everywhere: its user agreement prohibits
-# scraping (see AGENTS.md), so it must be enabled knowingly.
-# kariyernet and linkedin are also disabled by default (ToS/robots prohibit or
-# block automated access; see AGENTS.md); enable knowingly.
+# sources with ToS/robots uncertainty or explicit restrictions ship disabled and
+# must be enabled knowingly (see AGENTS.md).
+# Disabled by default: youthall (ToS prohibits scraping), kariyernet (WAF/terms
+# unverifiable), linkedin (robots/UA prohibit scraping), anbean (terms 404 /
+# unverifiable), kampusum (content-signal restrictions; terms no explicit
+# scraping ban found but not fully verified), eleman (terms 404 / unverifiable).
 DEFAULT_SOURCES: dict[str, bool] = {
-    source_id: source_id not in ("youthall", "kariyernet", "linkedin")
+    source_id: source_id
+    not in ("youthall", "kariyernet", "linkedin", "anbean", "kampusum", "eleman")
     for source_id in SOURCE_LABELS
 }
 
-# Implemented adapters (M2: youthall, M3: kariyernet, M4: linkedin).
+# Implemented adapters.
 ADAPTERS: dict[str, str] = {
     "youthall": "internhunt.sources.youthall:YouthallAdapter",
     "kariyernet": "internhunt.sources.kariyernet:KariyerNetAdapter",
     "linkedin": "internhunt.sources.linkedin:LinkedInAdapter",
+    "anbean": "internhunt.sources.anbean:AnbeanAdapter",
+    "kampusum": "internhunt.sources.kampusum:KampusumAdapter",
+    "eleman": "internhunt.sources.eleman:ElemanAdapter",
 }
 
 

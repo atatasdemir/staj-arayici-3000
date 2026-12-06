@@ -1,0 +1,50 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\atata\Documents\GitHub\staj-arayici-3000\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\atata\Documents\GitHub\staj-arayici-3000
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 1 item
+
+tests/test_scrape.py::test_upsert_cross_source_merge_preserves_first_seen_and_user_fields FAILED
+
+================================== FAILURES ===================================
+_____ test_upsert_cross_source_merge_preserves_first_seen_and_user_fields _____
+
+db = <internhunt.db.Database object at 0x0000022519E0BDD0>
+
+    def test_upsert_cross_source_merge_preserves_first_seen_and_user_fields(db: Database):
+        """Test that cross-source merge preserves first_seen and user-edited fields."""
+        # Listing from youthall (first source, establishes first_seen)
+        upsert_listing(db, make_listing(), "youthall")
+        # Find the listing ID by querying the database
+        rows = db.list_listings()
+        listing_id = rows[0]["id"]
+        # Set status to preserve before merge
+        db.update_listing(listing_id, status="saved", notes="youthhall notlar", starred=True)
+        # Now merge with a listing from kariyernet that has richer description
+        # but the same dedupe key (same company+title+location, different URL handled via source_urls)
+        kariyernet_listing = make_listing(
+            title="Makine Stajyeri",
+            company="?rnek A.S.",
+            location="Istanbul",
+            url="https://other.example.com/ilan/1",  # different URL but same company+title+location
+            description="Zengin A?klama from kariyernet",
+            contact_email="kariyer@example.com",
+        )
+        upsert_listing(db, kariyernet_listing, "kariyernet")
+        row = db.get_listing(listing_id)
+        # first_seen should be preserved (from youthall, not overwritten)
+        assert row["first_seen"] is not None
+        # description should be the richer one from kariyernet
+>       assert row["description"] == "Zengin A?klama from kariyernet"
+E       AssertionError: assert 'Ger\xe7ek a\xe7\u0131klama.' == 'Zengin A?kla...om kariyernet'
+E         
+E         - Zengin A?klama from kariyernet
+E         + Ger\xe7ek a\xe7\u0131klama.
+
+tests\test_scrape.py:247: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_scrape.py::test_upsert_cross_source_merge_preserves_first_seen_and_user_fields
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!
+============================== 1 failed in 0.12s ==============================
