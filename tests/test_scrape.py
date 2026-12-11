@@ -419,7 +419,7 @@ def test_run_scrape_passes_slugs_to_youthside_and_watchers_to_pagewatcher(cfg, m
             pass
     
     class StubPageWatcher:
-        def __init__(self, http, log=None, watchers=None):
+        def __init__(self, http, log=None, watchers=None, db=None):
             captured_pagewatcher_kwargs['watchers'] = watchers
             self.log = log
         
@@ -442,3 +442,78 @@ def test_run_scrape_passes_slugs_to_youthside_and_watchers_to_pagewatcher(cfg, m
     
     assert captured_youthside_kwargs['slugs'] == ['test-slug-1', 'test-slug-2']
     assert captured_pagewatcher_kwargs['watchers'] == [{'name': 'test-company', 'url': 'http://example.com', 'css_selector': None}]
+
+
+
+def test_pagewatcher_writes_state_and_creates_page_change_listing(cfg, tmp_path):
+    """pagewatcher must write to pagewatchers table and create page_change listing on change."""
+    from internhunt.db import Database
+    
+    db = Database(tmp_path / "engine.db")
+    db.init()
+    
+    # Mock HTTP response that changes on second call
+    mock_responses = [
+        '<html><body><p>Company A careers: We are hiring!</p></body></html>',
+        '<html><body><p>Company A careers: We are hiring! New position open!</p></body></html>',
+    ]
+    call_count = [0]
+    
+    class MockHttp:
+        def get(self, url, **kwargs):
+            resp = type('Resp', (), {'text': mock_responses[min(call_count[0], len(mock_responses)-1)]})()
+            call_count[0] += 1
+            return resp
+    
+    # First run: store initial state
+    from internhunt.sources.pagewatcher import PageWatcherAdapter
+    
+    watchers = [{'name': 'Company A', 'url': 'http://example.com/careers', 'css_selector': None}]
+    adapter = PageWatcherAdapter(MockHttp(), log=lambda m, l=None: None, watchers=watchers, db=db)
+    
+    listings1 = adapter.search([], [])
+    assert len(listings1) == 0  # First run: no change, just store state
+    
+    # Verify state was written to pagewatchers table
+    state = db.get_pagewatcher_state('http://example.com/careers')
+    assert state is not None, "pagewatchers table should have state after first run"
+    assert state[0] != '', "last_hash should be non-empty"
+    
+    # Second run: content changed
+    adapter2 = PageWatcherAdapter(MockHttp(), log=lambda m, l=None: None, watchers=watchers, db=db)
+    listings2 = adapter2.search([], [])
+    
+    assert len(listings2) == 1, "Second run should create a page_change listing"
+    assert listings2[0].kind == "page_change"
+    assert "Company A" in listings2[0].title
+    
+    # Verify state was updated
+    state2 = db.get_pagewatcher_state('http://example.com/careers')
+    assert state2[0] != state[0], "hash should have changed on second run"
+
+
+def test_pagewatcher_raises_error_when_all_urls_fail(cfg, tmp_path):
+    """pagewatcher must raise SourceError if all URLs fail to fetch."""
+    from internhunt.db import Database
+    from internhunt.sources.base import SourceError
+    
+    db = Database(tmp_path / "engine.db")
+    db.init()
+    
+    class FailingHttp:
+        def get(self, url, **kwargs):
+            raise SourceError("connection refused")
+    
+    watchers = [
+        {'name': 'Company A', 'url': 'http://example.com/a', 'css_selector': None},
+        {'name': 'Company B', 'url': 'http://example.com/b', 'css_selector': None},
+    ]
+    
+    from internhunt.sources.pagewatcher import PageWatcherAdapter
+    adapter = PageWatcherAdapter(FailingHttp(), log=lambda m, l=None: None, watchers=watchers, db=db)
+    
+    try:
+        adapter.search([], [])
+        raise AssertionError("Should have raised SourceError")
+    except SourceError as e:
+        assert "all 2 watched URLs failed" in str(e)

@@ -63,33 +63,24 @@ youthside_slugs:
 # Seeded with verified company career URLs in milestone 6.
 watchers:
   - name: Ford Otosan
-    url: https://www.fordotosan.com/tr/tr/careers
-    css_selector: null
+    url: https://fordotosan.onenewone.com/
   - name: Mercedes-Benz Türk
-    url: https://mb-global careers.com  # placeholder; replace with live URL
-    css_selector: null
+    url: https://careers.mercedesbenzturk.com.tr/content/Staj-Programlari/?locale=tr_TR
   - name: TOFAŞ
-    url: https://tofas.com.tr/tr/tr/careers
-    css_selector: null
+    url: https://kariyer.tofas.com.tr/
   - name: Oyak Renault
-    url: https://www.oyakrenault.com/tr/tr/careers
-    css_selector: null
+    url: https://www.oyak-renault.com/kariyer-firsatlari
   - name: Togg
-    url: https://togg.com/tr-TR/careers
-    css_selector: null
+    url: https://careers.togg.com.tr/viewalljobs/
   - name: TUSAŞ
-    url: https://tusaas.com/tr/tr/careers
-    css_selector: null
+    url: https://kariyer.tusas.com/sky
   - name: ASELSAN
-    url: https://www.aselektronik.com/tr/TR/About/InvestorRelations/Career
-    css_selector: null
+    url: https://www.aselsan.com/tr/ayetenekyazstaji
   - name: Roketsan
-    url: https://www.roketsan defense industry
-    css_selector: null
+    url: https://kariyer.roketsan.com.tr/
   - name: Baykar
-    url: https://www.baykar.com/tr/tr/careers
-    css_selector: null
-
+    url: https://kariyer.baykartech.com/tr/staj/
+    
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:
   - name: Ulusal Staj Programı

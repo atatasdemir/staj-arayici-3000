@@ -76,6 +76,7 @@ def upsert_listing(db: Database, item: Listing, source: str) -> int:
     if row is None:
         return db.insert_listing(
             {
+                "kind": item.kind,
                 "title": item.title,
                 "company": item.company,
                 "location": item.location,
@@ -247,6 +248,7 @@ def run_scrape(
                 extra_kwargs["slugs"] = cfg.youthside_slugs
             elif source_id == "pagewatcher":
                 extra_kwargs["watchers"] = cfg.watchers
+                extra_kwargs["db"] = db
             adapter = adapter_cls(
                 HttpClient(cfg.delay_min, cfg.delay_max),
                 log=lambda message, level="info", sid=source_id: db.insert_scrape_log(

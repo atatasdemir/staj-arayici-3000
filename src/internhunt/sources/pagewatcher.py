@@ -56,28 +56,54 @@ def _page_hash(text: str) -> str:
 class PageWatcherAdapter(SourceAdapter):
     id = "pagewatcher"
 
-    def __init__(self, http: HttpClient, log: Callable[..., None] | None = None, watchers: list[dict] | None = None) -> None:
+    def __init__(self, http: HttpClient, log: Callable[..., None] | None = None, watchers: list[dict] | None = None, db=None) -> None:
         super().__init__(http, log=log)
         # watchers = [{"name": str, "url": str, "css_selector": str | None}, ...]
         self.watchers = watchers or []
+        self.db = db
 
     # -- search (satisfy interface; pagewatcher does not keyword-search) --
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
-        # Page watcher does not do keyword search; return empty list.
-        # The scrape engine will still create a scrape_run row and invoke
-        # the per-URL watch logic via the CLI entry-point.
-        return []
+        if not self.watchers:
+            self.log("no watchers configured (config: watchers)", "warning")
+            return []
+
+        if not self.db:
+            raise SourceError("pagewatcher: db not provided to adapter")
+
+        results: list[Listing] = []
+        errors: list[str] = []
+
+        for entry in self.watchers:
+            name = entry.get("name", "unknown")
+            url = entry.get("url", "")
+            css_selector = entry.get("css_selector")
+            if not url:
+                continue
+
+            try:
+                listing = self.watch_one(name, url, css_selector)
+                if listing:
+                    results.append(listing)
+            except SourceError as exc:
+                errors.append(f"{name}: {exc}")
+                self.log(f"watch {name} failed: {exc}", "warning")
+
+        if errors and len(errors) == len(self.watchers):
+            raise SourceError(f"all {len(self.watchers)} watched URLs failed: {'; '.join(errors)}")
+
+        return results
 
     # -- per-URL watching ---------------------------------------------------
 
-    def watch_one(self, name: str, url: str, css_selector: str | None) -> list[Listing]:
-        """Watch a single URL and return any new page_change listings."""
+    def watch_one(self, name: str, url: str, css_selector: str | None) -> Listing | None:
+        """Watch a single URL and return a page_change listing if content changed."""
         try:
             html = self.http.get(url).text
         except SourceError as exc:
             self.log(f"watch {name} fetch failed: {exc}", "warning")
-            return []
+            raise
 
         # Extract text
         if css_selector:
@@ -105,15 +131,45 @@ class PageWatcherAdapter(SourceAdapter):
 
         if not text.strip():
             self.log(f"watch {name}: no extractable text", "warning")
-            return []
+            return None
 
         current_hash = _page_hash(text)
 
-        # Look up last stored hash in DB (we'll receive a DB connection from
-        # the scrape engine; for now we just return empty — the CLI entry-
-        # point handles the DB logic).
-        # TODO: the scrape CLI will call watcher.watch_one() with db access.
-        return []
+        # Look up last stored hash in DB
+        stored = self.db.get_pagewatcher_state(url)
+        if stored:
+            last_hash, last_text = stored
+            if current_hash == last_hash:
+                # No change
+                return None
+            # Content changed → create a page_change listing
+            self.db.upsert_pagewatcher_state(url, current_hash, text)
+            diff_text = self._compute_diff(last_text, text)
+            return Listing(
+                title=f"Page changed: {name}",
+                company=name,
+                location="",
+                url=url,
+                description=diff_text,
+                kind="page_change",
+            )
+        else:
+            # First time seeing this URL → store initial state
+            self.db.upsert_pagewatcher_state(url, current_hash, text)
+            return None
+
+    def _compute_diff(self, old_text: str, new_text: str) -> str:
+        """Simple diff showing what changed."""
+        old_lines = old_text.splitlines()
+        new_lines = new_text.splitlines()
+        added = [l for l in new_lines if l not in old_lines]
+        removed = [l for l in old_lines if l not in new_lines]
+        parts = []
+        if added:
+            parts.append("Added:\n" + "\n".join(added[:20]))
+        if removed:
+            parts.append("Removed:\n" + "\n".join(removed[:20]))
+        return "\n\n".join(parts) if parts else "(content changed)"
 
 
 # ---------------------------------------------------------------------------

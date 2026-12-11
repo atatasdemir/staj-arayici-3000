@@ -53,6 +53,7 @@ class Listing:
     contact_email: str = ""
     contact_phone: str = ""
     company_url: str = ""
+    kind: str = "listing"
 
 
 class HttpClient:
