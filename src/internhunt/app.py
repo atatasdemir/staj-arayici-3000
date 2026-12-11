@@ -327,6 +327,14 @@ def create_app(config: Config | None = None) -> FastAPI:
         name = "scrape.html" if not _is_htmx(request) else "_scrape_panel.html"
         return render(request, name, context, status_code=status_code)
 
+    @app.post("/scrape/logs/clear", response_class=HTMLResponse, include_in_schema=False)
+    def scrape_clear_logs(request: Request) -> HTMLResponse:
+        """Clear scrape run history (HTMX: returns refreshed panel)."""
+        deleted = app.state.db.delete_scrape_runs(keep_latest=0)
+        message = f"{deleted} çalışma silindi."
+        context = _scrape_panel_context(app.state.db, app.state.config, message=message)
+        return render(request, "_scrape_panel.html", context)
+
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:
         return render(request, "settings.html", {"pub": app.state.config.to_public_dict()})

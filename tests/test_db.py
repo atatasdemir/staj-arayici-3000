@@ -179,3 +179,56 @@ def test_seed_demo_populates_listings_and_history(db: Database):
     runs = db.list_scrape_runs()
     assert len(runs) == 2
     assert db.last_successful_scrape() is not None
+
+
+def test_delete_scrape_run(db: Database):
+    run_id = db.insert_scrape_run("manual", "success", "2026-01-01T00:00:00+00:00")
+    db.insert_scrape_log(run_id, "test message")
+    db.insert_scrape_source(run_id, "youthall", "success")
+
+    assert db.delete_scrape_run(run_id) is True
+    assert db.get_scrape_run(run_id) is None
+    # Logs and sources should be cascaded
+    with db.connection() as conn:
+        logs = conn.execute("SELECT * FROM scrape_logs WHERE run_id = ?", (run_id,)).fetchall()
+        sources = conn.execute("SELECT * FROM scrape_sources WHERE run_id = ?", (run_id,)).fetchall()
+    assert len(logs) == 0
+    assert len(sources) == 0
+
+
+def test_delete_scrape_run_never_deletes_running(db: Database):
+    run_id = db.insert_scrape_run("manual", "running", "2026-01-01T00:00:00+00:00")
+    assert db.delete_scrape_run(run_id) is False
+    assert db.get_scrape_run(run_id) is not None
+
+
+def test_delete_scrape_runs_clear_all(db: Database):
+    db.insert_scrape_run("manual", "success", "2026-01-01T00:00:00+00:00")
+    db.insert_scrape_run("manual", "success", "2026-01-02T00:00:00+00:00")
+    db.insert_scrape_run("manual", "failed", "2026-01-03T00:00:00+00:00")
+
+    deleted = db.delete_scrape_runs(keep_latest=0)
+    assert deleted == 3
+    assert len(db.list_scrape_runs()) == 0
+
+
+def test_delete_scrape_runs_keeps_latest_n(db: Database):
+    db.insert_scrape_run("manual", "success", "2026-01-01T00:00:00+00:00")
+    db.insert_scrape_run("manual", "success", "2026-01-02T00:00:00+00:00")
+    db.insert_scrape_run("manual", "success", "2026-01-03T00:00:00+00:00")
+
+    deleted = db.delete_scrape_runs(keep_latest=2)
+    assert deleted == 1
+    remaining = db.list_scrape_runs()
+    assert len(remaining) == 2
+
+
+def test_delete_scrape_runs_protects_running(db: Database):
+    db.insert_scrape_run("manual", "success", "2026-01-01T00:00:00+00:00")
+    db.insert_scrape_run("manual", "running", "2026-01-02T00:00:00+00:00")
+
+    deleted = db.delete_scrape_runs(keep_latest=0)
+    assert deleted == 1  # only the completed run
+    remaining = db.list_scrape_runs()
+    assert len(remaining) == 1
+    assert remaining[0]["status"] == "running"

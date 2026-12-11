@@ -1,5 +1,0 @@
-item1 description: Gerçek açıklama.
-After youthall upsert, description: Gerçek açıklama.
-kariyernet_listing description: Zengin A?klama from kariyernet
-After kariyernet upsert, description: Gerçek açıklama.
-Expected: Zengin A?klama from kariyernet

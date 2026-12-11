@@ -1,5 +1,6 @@
-# Runtime data (SQLite database + WAL files)
+# Runtime data (SQLite database + WAL files + run logs)
 data/
+data/runs/
 *.db
 *.db-wal
 *.db-shm

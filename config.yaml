@@ -47,11 +47,11 @@ delay_seconds:
 # The rest are false because their adapters arrive in later milestones.
 sources:
   youthall: true
-  kariyernet: false
-  linkedin: false
+  kariyernet: true
+  linkedin: true
   anbean: true
   kampusum: true
-  eleman: false
+  eleman: true
   youthside: true
   pagewatcher: true
 

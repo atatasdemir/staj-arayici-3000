@@ -337,3 +337,59 @@ def test_csv_export_of_filtered_view(client):
     assert lines[0].startswith("id,kind,title,company")
     assert len(lines) > 1
     assert all("expired" not in line for line in lines[1:])
+
+
+def test_api_clear_scrape_logs(client):
+    # The fixture seeds demo data with 2 runs
+    db = client.app.state.db
+    initial_runs = len(db.list_scrape_runs())
+    assert initial_runs == 2  # from seed_demo
+
+    response = client.post("/api/scrape/logs/clear")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["deleted"] == 2
+    assert data["keep"] == 0
+
+    # Verify runs were deleted
+    remaining = db.list_scrape_runs()
+    assert len(remaining) == 0
+
+
+def test_api_clear_scrape_logs_keep_latest(client):
+    db = client.app.state.db
+    # Seed adds 2 runs; add 1 more
+    db.insert_scrape_run("manual", "success", "2026-01-03T00:00:00+00:00")
+    assert len(db.list_scrape_runs()) == 3
+
+    response = client.post("/api/scrape/logs/clear?keep=2")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["deleted"] == 1
+    assert data["keep"] == 2
+
+    remaining = db.list_scrape_runs()
+    assert len(remaining) == 2
+
+
+def test_scrape_page_shows_clear_logs_button(client):
+    response = client.get("/scrape")
+    assert response.status_code == 200
+    assert "Geçmişi temizle" in response.text
+    assert 'hx-post="/scrape/logs/clear"' in response.text
+
+
+def test_htmx_clear_logs_returns_panel(client):
+    db = client.app.state.db
+    db.insert_scrape_run("manual", "success", "2026-01-01T00:00:00+00:00")
+
+    response = client.post(
+        "/scrape/logs/clear",
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    # Returns the panel fragment (not full page)
+    assert "scrape-panel" in response.text
+    assert "Henüz çalışma yok" in response.text  # runs cleared
+    remaining = db.list_scrape_runs()
+    assert len(remaining) == 0

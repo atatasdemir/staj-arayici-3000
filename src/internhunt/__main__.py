@@ -62,7 +62,38 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "seed-demo", help="insert demo data into an empty database (development)"
     )
+
+    logs = subparsers.add_parser(
+        "logs", help="manage scrape logs (view, clear)"
+    )
+    logs_sub = logs.add_subparsers(dest="logs_command")
+    logs_clear = logs_sub.add_parser(
+        "clear", help="delete scrape run history and logs"
+    )
+    logs_clear.add_argument(
+        "--keep",
+        type=int,
+        default=0,
+        metavar="N",
+        help="keep the latest N completed runs (default: 0 = clear all)",
+    )
     return parser
+
+
+def cmd_logs_clear(args: argparse.Namespace) -> int:
+    from internhunt.config import load_config
+    from internhunt.db import Database
+
+    cfg = load_config()
+    db = Database(cfg.db_path)
+    db.init()
+    keep = args.keep
+    deleted = db.delete_scrape_runs(keep_latest=keep)
+    if keep > 0:
+        print(f"Deleted {deleted} scrape run(s); kept the latest {keep}.")
+    else:
+        print(f"Deleted {deleted} scrape run(s).")
+    return 0
 
 
 def cmd_scrape(args: argparse.Namespace) -> int:
@@ -119,6 +150,10 @@ def main() -> None:
         sys.exit(cmd_scrape(args))
     if args.command == "seed-demo":
         sys.exit(cmd_seed_demo())
+    if args.command == "logs":
+        if args.logs_command == "clear":
+            sys.exit(cmd_logs_clear(args))
+        parser.error(f"unknown logs command: {args.logs_command}")
     if args.command not in (None, "serve"):
         parser.error(f"unknown command: {args.command}")
 

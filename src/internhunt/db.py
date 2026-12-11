@@ -577,6 +577,40 @@ class Database:
             )
             return cursor.rowcount > 0
 
+    def delete_scrape_run(self, run_id: int) -> bool:
+        """Delete a single scrape run and its logs/sources. Never deletes running runs."""
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status FROM scrape_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if row["status"] == "running":
+                return False  # Never delete an actively running scrape
+            conn.execute("DELETE FROM scrape_logs WHERE run_id = ?", (run_id,))
+            conn.execute("DELETE FROM scrape_sources WHERE run_id = ?", (run_id,))
+            conn.execute("DELETE FROM scrape_runs WHERE id = ?", (run_id,))
+            return True
+
+    def delete_scrape_runs(self, keep_latest: int = 0) -> int:
+        """Delete scrape history, keeping the latest N completed runs.
+
+        Never deletes actively running runs. Returns the number of runs deleted.
+        """
+        with self.connection() as conn:
+            # Get completed run IDs (excluding running)
+            rows = conn.execute(
+                "SELECT id FROM scrape_runs WHERE status != 'running' "
+                "ORDER BY id DESC"
+            ).fetchall()
+            all_ids = [row["id"] for row in rows]
+            # Keep the latest N
+            to_delete = all_ids[keep_latest:] if keep_latest > 0 else all_ids
+            for run_id in to_delete:
+                conn.execute("DELETE FROM scrape_logs WHERE run_id = ?", (run_id,))
+                conn.execute("DELETE FROM scrape_sources WHERE run_id = ?", (run_id,))
+                conn.execute("DELETE FROM scrape_runs WHERE id = ?", (run_id,))
+            return len(to_delete)
 
     def last_successful_scrape(self) -> str | None:
         """finished_at of the newest 'success' run (drives catch-up + UI display)."""

@@ -234,6 +234,18 @@ def api_start_scrape(request: Request) -> dict:
     return {"run_id": run_id, "status": "running"}
 
 
+@api_router.post("/scrape/logs/clear", tags=["scrape"])
+def api_clear_scrape_logs(request: Request, keep: int = 0) -> dict:
+    """Delete scrape run history and logs.
+
+    Keeps the latest `keep` completed runs (default 0 = clear all).
+    Never deletes an actively running scrape.
+    """
+    db = _db(request)
+    deleted = db.delete_scrape_runs(keep_latest=keep)
+    return {"deleted": deleted, "keep": keep}
+
+
 # ----------------------------------------------------------------------- system
 
 

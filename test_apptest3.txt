@@ -1,7 +1,0 @@
-ImportError while loading conftest 'C:\Users\atata\Documents\GitHub\staj-arayici-3000\tests\conftest.py'.
-tests\conftest.py:11: in <module>
-    from internhunt.app import create_app
-E     File "C:\Users\atata\Documents\GitHub\staj-arayici-3000\src\internhunt\app.py", line 140
-E       return templates.TemplateResponse(request, name, context, status_code=status_code)
-E       ^^^^^^
-E   IndentationError: expected an indented block after function definition on line 139

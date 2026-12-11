@@ -1,9 +1,0 @@
-ImportError while loading conftest 'C:\Users\atata\Documents\GitHub\staj-arayici-3000\tests\conftest.py'.
-tests\conftest.py:11: in <module>
-    from internhunt.app import create_app
-src\internhunt\app.py:20: in <module>
-    from internhunt.api import api_router
-src\internhunt\api.py:99: in <module>
-    def api_list_listings(request: Request, filters: FiltersDep = Depends(listing_filters), user: str | None = Depends(get_current_user_dependency)) -> dict:
-                                                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-E   NameError: name 'get_current_user_dependency' is not defined

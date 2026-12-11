@@ -51,7 +51,16 @@
   </article>
 
   <article>
-    <header><strong>Çalışma geçmişi</strong></header>
+    <header>
+      <strong>Çalışma geçmişi</strong>
+      {% if runs %}
+      <button type="button" class="secondary"
+        hx-post="/scrape/logs/clear" hx-target="#scrape-panel" hx-swap="outerHTML"
+        hx-confirm="Tüm çalışma geçmişi silinsin mi? Çalışan taramalar korunur.">
+        Geçmişi temizle
+      </button>
+      {% endif %}
+    </header>
     {% if not runs %}
     <p class="empty">Henüz çalışma yok.</p>
     {% endif %}

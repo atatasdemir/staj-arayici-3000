@@ -1,7 +1,0 @@
-ImportError while loading conftest 'C:\Users\atata\Documents\GitHub\staj-arayici-3000\tests\conftest.py'.
-tests\conftest.py:11: in <module>
-    from internhunt.app import create_app
-E     File "C:\Users\atata\Documents\GitHub\staj-arayici-3000\src\internhunt\app.py", line 316
-E       form = await request.form()
-E              ^^^^^^^^^^^^^^^^^^^^
-E   SyntaxError: 'await' outside async function
