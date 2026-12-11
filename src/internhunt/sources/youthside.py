@@ -241,8 +241,8 @@ def parse_detail(html: str, page_url: str) -> dict | None:
 class YouthsideAdapter(SourceAdapter):
     id = "youthside"
 
-    def __init__(self, http: HttpClient, slugs: list[str] | None = None) -> None:
-        super().__init__(http)
+    def __init__(self, http: HttpClient, log: Callable[..., None] | None = None, slugs: list[str] | None = None) -> None:
+        super().__init__(http, log=log)
         self.slugs = slugs or []
 
     # -- search ------------------------------------------------------------

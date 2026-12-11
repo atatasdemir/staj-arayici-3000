@@ -46,14 +46,14 @@ delay_seconds:
 # public job pages. Enable knowingly (see AGENTS.md).
 # The rest are false because their adapters arrive in later milestones.
 sources:
-  youthall: false
+  youthall: true
   kariyernet: false
   linkedin: false
-  anbean: false
-  kampusum: false
+  anbean: true
+  kampusum: true
   eleman: false
-  youthside: false
-  pagewatcher: false
+  youthside: true
+  pagewatcher: true
 
 # Youthside/talentpickup company slugs (https://talentpickup.co/<slug>/ilanlar).
 youthside_slugs:

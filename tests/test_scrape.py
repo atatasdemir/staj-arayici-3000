@@ -398,3 +398,47 @@ def test_spawn_scrape_process_builds_the_cli_command(monkeypatch):
     assert captured["kwargs"]["stdout"] is subprocess.DEVNULL
     assert captured["kwargs"]["stderr"] is subprocess.DEVNULL
     assert captured["kwargs"]["stdin"] is subprocess.DEVNULL
+
+
+
+def test_run_scrape_passes_slugs_to_youthside_and_watchers_to_pagewatcher(cfg, monkeypatch):
+    """scrape.py must pass youthside_slugs to YouthsideAdapter and watchers to PageWatcherAdapter."""
+    
+    captured_youthside_kwargs = {}
+    captured_pagewatcher_kwargs = {}
+    
+    class StubYouthside:
+        def __init__(self, http, log=None, slugs=None):
+            captured_youthside_kwargs['slugs'] = slugs
+            self.log = log
+        
+        def search(self, keywords, locations):
+            return []
+        
+        def close(self):
+            pass
+    
+    class StubPageWatcher:
+        def __init__(self, http, log=None, watchers=None):
+            captured_pagewatcher_kwargs['watchers'] = watchers
+            self.log = log
+        
+        def search(self, keywords, locations):
+            return []
+        
+        def close(self):
+            pass
+    
+    _patch_adapters(monkeypatch, {
+        'youthside': StubYouthside,
+        'pagewatcher': StubPageWatcher,
+    })
+    
+    cfg = replace(cfg, sources={'youthside': True, 'pagewatcher': True})
+    cfg = replace(cfg, youthside_slugs=['test-slug-1', 'test-slug-2'])
+    cfg = replace(cfg, watchers=[{'name': 'test-company', 'url': 'http://example.com', 'css_selector': None}])
+    
+    run = run_scrape(cfg, triggered_by='manual')
+    
+    assert captured_youthside_kwargs['slugs'] == ['test-slug-1', 'test-slug-2']
+    assert captured_pagewatcher_kwargs['watchers'] == [{'name': 'test-company', 'url': 'http://example.com', 'css_selector': None}]

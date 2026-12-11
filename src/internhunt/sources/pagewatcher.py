@@ -56,8 +56,8 @@ def _page_hash(text: str) -> str:
 class PageWatcherAdapter(SourceAdapter):
     id = "pagewatcher"
 
-    def __init__(self, http: HttpClient, watchers: list[dict] | None = None) -> None:
-        super().__init__(http)
+    def __init__(self, http: HttpClient, log: Callable[..., None] | None = None, watchers: list[dict] | None = None) -> None:
+        super().__init__(http, log=log)
         # watchers = [{"name": str, "url": str, "css_selector": str | None}, ...]
         self.watchers = watchers or []
 

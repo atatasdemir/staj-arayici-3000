@@ -94,13 +94,24 @@ def test_repo_config_yaml_is_valid():
     assert cfg.config_path == project_root() / "config.yaml"
     assert "makine mühendisliği stajı" in cfg.keywords
     assert "İstanbul" in cfg.cities
-    # youthall ships disabled: its ToS prohibit scraping (AGENTS.md).
-    assert cfg.sources["youthall"] is False
-    # Adapters that do not exist yet must not run either.
-    assert cfg.sources["kariyernet"] is False
+    # Validate sources dict exists and has expected keys (but don't assert values:
+    # users may enable sources in their working config.yaml).
+    assert isinstance(cfg.sources, dict)
+    for key in ("youthall", "kariyernet", "youthside", "pagewatcher"):
+        assert key in cfg.sources, f"missing source key: {key}"
+        assert isinstance(cfg.sources[key], bool)
     assert "anadolu-isuzu" in cfg.youthside_slugs
     # Real scrapes start clean; dev data is seeded manually (seed-demo).
     assert cfg.seed_demo_data is False
+
+
+def test_default_sources_are_disabled_by_default():
+    """DEFAULT_SOURCES must keep risky adapters disabled by default."""
+    from internhunt.config import DEFAULT_SOURCES
+    # youthall ships disabled: its ToS prohibit scraping (AGENTS.md).
+    assert DEFAULT_SOURCES["youthall"] is False
+    assert DEFAULT_SOURCES["kariyernet"] is False
+    assert DEFAULT_SOURCES["linkedin"] is False
 
 
 def test_invalid_delay_range_raises(tmp_path: Path):

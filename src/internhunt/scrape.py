@@ -241,11 +241,18 @@ def run_scrape(
         print(f"[run #{run_id}] {source_id}: running...")
         adapter = None
         try:
+            # Build adapter kwargs: some adapters need extra config params
+            extra_kwargs = {}
+            if source_id == "youthside":
+                extra_kwargs["slugs"] = cfg.youthside_slugs
+            elif source_id == "pagewatcher":
+                extra_kwargs["watchers"] = cfg.watchers
             adapter = adapter_cls(
                 HttpClient(cfg.delay_min, cfg.delay_max),
                 log=lambda message, level="info", sid=source_id: db.insert_scrape_log(
                     run_id, message, source=sid, level=level
                 ),
+                **extra_kwargs,
             )
             listings = adapter.search(cfg.keywords, cfg.cities)
             for item in listings:
