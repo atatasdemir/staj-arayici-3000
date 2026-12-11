@@ -70,8 +70,6 @@ watchers:
     url: https://kariyer.tofas.com.tr/
   - name: Oyak Renault
     url: https://www.oyak-renault.com/kariyer-firsatlari
-  - name: Togg
-    url: https://careers.togg.com.tr/viewalljobs/
   - name: TUSAŞ
     url: https://kariyer.tusas.com/sky
   - name: ASELSAN
