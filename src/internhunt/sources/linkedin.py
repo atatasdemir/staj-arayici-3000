@@ -15,6 +15,10 @@ Site facts (verified during milestone 4):
 - LinkedIn may return 429/999 or an authwall/checkpoint page. In that case the
   adapter raises a clear SourceError (recorded in scrape_sources/logs) so the
   run degrades gracefully; the "add listing by URL" fallback can be used.
+- Detail pages: the FIRST HTTP 429/403/999 or authwall/checkpoint on a
+  `/jobs/view/` page stops all further detail fetches for that run (each retry
+  costs internal attempts, so hammering every card would only deepen the rate
+  limit). Remaining listings are built from the search card data alone.
 
 Selectors/URL patterns (kept here, never guessed):
 - Search: https://www.linkedin.com/jobs/search?keywords=...&location=...&position=1&pageNum=0&trk=public_jobs_jobs-search-bar_search-submit
@@ -371,8 +375,32 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     )
 
 
+# Markers that mean "LinkedIn is rate-limiting / walling us right now". Once one
+# of these shows up on a detail page, every further /jobs/view/ fetch in the same
+# run would hit the same wall (3 internal retries each), so we stop trying.
+_DETAIL_STOP_MARKERS = (
+    "http 429",
+    "http 403",
+    "http 999",
+    "authwall",
+    "checkpoint",
+    "sign in to continue",
+    "session_redirect",
+)
+
+
+def _is_rate_limit_or_authwall(message: str) -> bool:
+    low = (message or "").casefold()
+    return any(marker in low for marker in _DETAIL_STOP_MARKERS)
+
+
 class LinkedInAdapter(SourceAdapter):
     id = "linkedin"
+
+    def __init__(self, http, log=None) -> None:
+        super().__init__(http, log=log)
+        # Set once a detail fetch hits 429/authwall; then card-only for the run.
+        self._details_blocked = False
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         if not keywords:
@@ -389,6 +417,7 @@ class LinkedInAdapter(SourceAdapter):
 
         cards: dict[str, Card] = {}
         blocked: list[str] = []
+        self._details_blocked = False
         for keyword, location in pairs:
             params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
             if location:
@@ -435,7 +464,23 @@ class LinkedInAdapter(SourceAdapter):
             listings.append(self._detail_or_card(card))
         return listings
 
+    def _stop_details_if_blocked(self, exc: SourceError) -> None:
+        """Remember a 429/authwall so the rest of the run uses card data only."""
+        if self._details_blocked:
+            return
+        if not _is_rate_limit_or_authwall(str(exc)):
+            return
+        self._details_blocked = True
+        self.log(
+            "detail fetching stopped for the rest of this run "
+            f"(rate limit / authwall: {exc}); remaining cards stored as card data only",
+            "warning",
+        )
+
     def _detail_or_card(self, card: Card) -> Listing:
+        if self._details_blocked:
+            # Already walled once this run - do not hammer /jobs/view/ again.
+            return self._listing_from_card(card)
         try:
             response = self.http.get(card.url)
         except SourceError as exc:
@@ -443,6 +488,7 @@ class LinkedInAdapter(SourceAdapter):
                 f"detail fetch failed, storing card data only: {card.url} ({exc})",
                 "warning",
             )
+            self._stop_details_if_blocked(exc)
             return self._listing_from_card(card)
         try:
             detail = parse_detail(response.text, str(response.url))
@@ -451,6 +497,7 @@ class LinkedInAdapter(SourceAdapter):
                 f"detail blocked, storing card data only: {card.url} ({exc})",
                 "warning",
             )
+            self._stop_details_if_blocked(exc)
             return self._listing_from_card(card)
         if detail is None:
             self.log(f"no parseable detail content, storing card data only: {card.url}", "warning")

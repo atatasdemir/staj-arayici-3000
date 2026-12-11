@@ -101,3 +101,130 @@ def test_parse_detail_has_location():
     listing = parse_detail(html, "https://kampusum.co/test")
     assert listing.location != ""
 
+
+# ------------------------------------------------------------- city filter
+
+
+from internhunt.sources.kampusum import (  # noqa: E402
+    KampusumAdapter,
+    LISTING_URL,
+    is_country_level_location,
+)
+from internhunt.sources.base import HttpClient  # noqa: E402
+
+import httpx  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["", "   ", "TR", "tr", "Türkiye", "turkey", "DE", "FR"],
+)
+def test_is_country_level_location_true(location):
+    """Country-only locations must not be rejected by the city filter."""
+    assert is_country_level_location(location) is True
+
+
+@pytest.mark.parametrize("location", ["İstanbul", "Kocaeli", "Bursa", "Kocaeli (Avr.)"])
+def test_is_country_level_location_false(location):
+    assert is_country_level_location(location) is False
+
+
+LIST_PAGE_HTML = (
+    '<html><body><a href="https://kampusum.co/is-ilani/test-staj-1">ilan</a></body></html>'
+)
+
+
+def _detail_html(country: str = "TR", locality: str = "") -> str:
+    address = {}
+    if locality:
+        address["addressLocality"] = locality
+    address["addressCountry"] = country
+    return (
+        '<html><head><script type="application/ld+json">'
+        '{"@context":"https://schema.org","@type":"JobPosting",'
+        '"title":"Test Staj Ilani",'
+        '"description":"<p>Staj aciklamasi</p>",'
+        '"datePosted":"2026-11-01","validThrough":"2027-03-31",'
+        '"employmentType":"INTERN",'
+        '"hiringOrganization":{"@type":"Organization","name":"ACME"},'
+        '"jobLocation":{"@type":"Place","address":' + str(address).replace("'", '"') + "}}"
+        "</script></head><body></body></html>"
+    )
+
+
+def _make_http(handler) -> HttpClient:
+    return HttpClient(
+        delay_min=0,
+        delay_max=0,
+        sleep=lambda _s: None,
+        transport=httpx.MockTransport(handler),
+        max_attempts=1,
+    )
+
+
+def test_adapter_keeps_country_level_location_listing():
+    """A detail page reporting only 'TR' must survive a city filter (regression)."""
+    detail = _detail_html(country="TR")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == LISTING_URL:
+            return httpx.Response(200, text=LIST_PAGE_HTML)
+        if "/is-ilani/" in url:
+            return httpx.Response(200, text=detail)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = KampusumAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["İstanbul", "Kocaeli"])
+
+    assert len(listings) == 1, "country-level 'TR' location must not be filtered out"
+    assert listings[0].location == "TR"
+    assert any("raw card(s) parsed" in m for _, m in logs)
+
+
+def test_adapter_skips_listings_outside_configured_cities():
+    """A real city outside the configured list is still filtered (and logged)."""
+    detail = _detail_html(country="TR", locality="Bursa")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == LISTING_URL:
+            return httpx.Response(200, text=LIST_PAGE_HTML)
+        if "/is-ilani/" in url:
+            return httpx.Response(200, text=detail)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = KampusumAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["İstanbul"])
+
+    assert listings == []
+    assert any("skipped 1 listing(s) outside" in m for _, m in logs)
+
+
+def test_adapter_keeps_listing_when_keyword_misses():
+    """Dedicated staj page: keyword misses are logged, not dropped."""
+    detail = _detail_html(country="TR")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == LISTING_URL:
+            return httpx.Response(200, text=LIST_PAGE_HTML)
+        if "/is-ilani/" in url:
+            return httpx.Response(200, text=detail)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = KampusumAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["quantum computing"], [])
+
+    assert len(listings) == 1
+    assert any("keyword filter dropped all" in m for _, m in logs)
+

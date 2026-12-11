@@ -1,34 +1,1202 @@
-<html><head>
+<!doctype html>
+<html lang="tr">
+
+<head>
+    
+<head>
+  <!--
+      ═══════════════════════════════════════════════════════════════════
+      SEO KATMANI
+      Neden bu sırayla?
+        1. charset/viewport → tarayıcı karakter setini bilmeden diğer
+           etiketleri yorumlayamaz. Her zaman ilk ikisi bunlar olmalı.
+        2. canonical → arama motoruna "bu sayfanın gerçek URL'i budur"
+           der; duplicate content cezasını önler.
+        3. meta description → SERP snippet kaynağıdır (max 155 karakter).
+        4. Open Graph / Twitter → sosyal medya paylaşım önizlemeleri.
+        5. robots → index/follow politikası.
+        6. JSON-LD (body sonu) → Google'ın rich result'lar için kullandığı
+           yapılandırılmış veri, içerikten ayrı tutulur (SEO best practice).
+      ═══════════════════════════════════════════════════════════════════
+    -->
+
+  <!-- ── Öncelikli Meta Etiketler (Kritik Sıra) ── -->
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+  <!-- ── Canonical URL ──────────────────────────────────────────────
+         Neden zorunlu: Farklı URL parametreleri (utm_source, ?tab=ilanlar)
+         ile aynı sayfa birden fazla URL'de görünebilir. Canonical,
+         hangi URL'in "gerçek" sayfa olduğunu Google'a bildirir.
+    ──────────────────────────────────────────────────────────────── -->
+  <link rel="canonical" href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1" />
+
+  <!-- ── Title (50–60 karakter ideal) ─────────────────────────────
+         Format: [Şirket Adı] Kariyer & İlanları | [Platform]
+         Neden: Anahtar kelimeyi başa almak CTR'yi artırır.
+    ──────────────────────────────────────────────────────────────── -->
+  <title>
+    Maliyet Muhasebe Proje Stajyeri 🚀  | Anadolu Isuzu | Youthside  </title>
+
+  <!-- ── Meta Description (120–155 karakter) ───────────────────────
+         Neden: Google'ın SERP'te gösterdiği snippet. Doğrudan
+         sıralamayı etkilemez ama CTR'yi ciddi ölçüde artırır.
+    ──────────────────────────────────────────────────────────────── -->
+  <meta name="description" content="Anadolu Isuzu şirketindeki Maliyet Muhasebe Proje Stajyeri 🚀  pozisyonu için iş ilanı detayları ve başvuru sayfası." />
+
+  <!-- ── Meta Keywords (Google artık kullanmıyor ama Yandex/Bing kullanıyor) ── -->
+  <meta name="keywords" content="Maliyet Muhasebe Proje Stajyeri 🚀 , Anadolu Isuzu, iş ilanı, kariyer, staj, youthside" />
+
+  <!-- ── Robots Direktifi ───────────────────────────────────────────
+         index: sayfayı arama sonuçlarına ekle
+         follow: sayfadaki linkleri tara
+         max-snippet: snippet karakter sınırı (Google)
+         max-image-preview: büyük görsel önizleme
+         max-video-preview: video önizleme
+    ──────────────────────────────────────────────────────────────── -->
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+
+  <!-- ── Yazar & Dil ─────────────────────────────────────────────── -->
+  <meta name="author" content="Youthside" />
+  <meta http-equiv="content-language" content="tr-TR" />
+
+  <!-- ════════════════════════════════════════════════════════════════
+         OPEN GRAPH — Facebook, LinkedIn, WhatsApp, Slack önizlemeleri
+         og:type "profile" = kişi/kuruluş sayfası
+         og:image min 1200×630px önerilir (sosyal medya için)
+         ════════════════════════════════════════════════════════════════ -->
+  <meta property="og:type" content="profile" />
+  <meta property="og:url" content="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1" />
+  <meta property="og:site_name" content="Youthside" />
+  <meta property="og:locale" content="tr_TR" />
+  <meta property="og:title" content="Maliyet Muhasebe Proje Stajyeri 🚀  | Anadolu Isuzu | Youthside" />
+  <meta property="og:description" content="Anadolu Isuzu şirketindeki Maliyet Muhasebe Proje Stajyeri 🚀  pozisyonu için iş ilanı detayları ve başvuru sayfası." />
+  <meta property="og:image" content="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793800520_ab06a1aa.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Anadolu Isuzu" />
+
+  <!-- ════════════════════════════════════════════════════════════════
+         TWITTER CARD — X (Twitter) paylaşım önizlemesi
+         summary_large_image: geniş görsel kartı (daha fazla tıklama)
+         ════════════════════════════════════════════════════════════════ -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@youthside_co" />
+  <meta name="twitter:creator" content="@youthside_co" />
+  <meta name="twitter:title" content="Maliyet Muhasebe Proje Stajyeri 🚀  | Anadolu Isuzu | Youthside" />
+  <meta name="twitter:description" content="Anadolu Isuzu şirketindeki Maliyet Muhasebe Proje Stajyeri 🚀  pozisyonu için iş ilanı detayları ve başvuru sayfası." />
+  <meta name="twitter:image" content="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793800520_ab06a1aa.jpg" />
+  <meta name="twitter:image:alt" content="Anadolu Isuzu" />
+
+  <!-- ── Favicon & Touch Icons ──────────────────────────────────────
+         Neden önemli: Tarayıcı sekmesi + PWA kurulum simgesi.
+         Youthside'ın gerçek favicon URL'i kullanıldı.
+    ──────────────────────────────────────────────────────────────── -->
+  <link rel="icon" type="image/png" href="https://avatars.githubusercontent.com/u/185502418?v=4" sizes="32x32" />
+  <link rel="apple-touch-icon" href="https://avatars.githubusercontent.com/u/185502418?v=4" />
+
+  <!-- ═══ YOUTHSIDE GLOBAL CONFIG ═══ -->
+  <script src="https://talentpickup.co/js/conf.js?v=1796999419"></script>
+
+  <!-- ═══ CDN Kaynakları ═══ -->
+  <!-- Axios CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+  <script src="https://cdn.tailwindcss.com?plugins=forms,typography"></script>
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+    rel="stylesheet" />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet" />
+
+  <!-- ═══ TOAST BİLDİRİMLERİ (Toastify JS) ═══ -->
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+  <script src="https://talentpickup.co/js/toast.js?v=1796999419"></script>
+
+  <!-- ═══ Tailwind Config ═══ -->
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            primary: {
+              DEFAULT: "#E30613",
+              50: "#fdf2f2",
+              100: "#fbe6e6",
+              200: "#f5c2c3",
+              300: "#ee9899",
+              400: "#e66366",
+              500: "#E30613",
+              600: "#c40510",
+              700: "#9e040d",
+              800: "#80050d",
+              900: "#6b0810",
+            },
+            accent: "#f04c11",
+            "background-light": "#fdfdfd",
+            "background-dark": "#111827",
+            "surface-light": "#ffffff",
+            "surface-dark": "#1f2937",
+            "text-light": "#1f2937",
+            "text-dark": "#f3f4f6",
+            "text-muted-light": "#6b7280",
+            "text-muted-dark": "#9ca3af",
+          },
+          fontFamily: {
+            sans: ["Inter", "sans-serif"]
+          },
+          borderRadius: {
+            DEFAULT: "0.5rem",
+            xl: "1rem",
+            "2xl": "1.5rem",
+            "3xl": "2rem",
+          },
+          boxShadow: {
+            card: "0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)",
+            hover: "0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)",
+            soft: "0 10px 40px -10px rgba(0,0,0,0.05)",
+            glow: "0 0 20px rgba(240,76,17,0.3)",
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- ═══ CSS Modülleri (SOLID: Her dosya tek sorumluluk) ═══ -->
+  <!-- Neden combine_url: Alt dizinlerdeki sayfalarda (sirket-profili/) göreli yol bozulur -->
+  <link rel="stylesheet" href="https://talentpickup.co/css/variables.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/base.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/layout.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/components.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/header.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/footer.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/sidebar.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/cookie-consent.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/animations.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/mobile.css" />
+</head>    <!-- Vue 3 + Axios (Aday Başvuru İşlemleri) -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <!-- api.js: Axios instance'ı ($api) sağlar -->
+    <script src="https://talentpickup.co/js/api.js?v=1796999419"></script>
+    <!-- Ortak iş başvuru modülü: detail + profil aynı script'i kullanır -->
+    <script src="https://talentpickup.co/js/job-application-module.js?v=1796999419"></script>
+    <style>
+        [v-cloak] {
+            display: none !important;
+        }
+
+        .prose img,
+        .prose-lg img,
+        .prose-xl img {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 1rem auto;
+            border-radius: 0.75rem;
+        }
+
+        .job-description {
+            word-break: normal;
+            overflow-wrap: normal;
+        }
+
+        .job-description a {
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+
+<body
+    class="text-text-light dark:text-text-dark font-sans transition-colors duration-300 antialiased bg-gray-50 dark:bg-gray-900">
+    <!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Arka Plan Dekorasyon Orbs
+         Neden: Sayfaya derinlik ve premium his katan ambient daireler.
+    ═══════════════════════════════════════════════════════════════════ -->
+<div class="fixed top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
+    <div
+        class="absolute top-[-10%] left-[-5%] w-[40rem] h-[40rem] bg-primary-100 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-pulse">
+    </div>
+    <div
+        class="absolute bottom-[-10%] right-[-5%] w-[30rem] h-[30rem] bg-blue-100 rounded-full mix-blend-multiply filter blur-3xl opacity-30">
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Sidebar Overlay
+         Neden: Sidebar açıkken tıklanabilir karartma arka planı.
+    ═══════════════════════════════════════════════════════════════════ -->
+<div id="sidebar-overlay" class="overlay sidebar-overlay"></div>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Mobil Sidebar (Slide-In Navigasyon)
+         Neden: Mobilde hamburger → soldan kayan navigasyon paneli.
+         Bağımlılık: sidebar.js (jQuery)
+    ═══════════════════════════════════════════════════════════════════ -->
+<nav id="mobile-sidebar" class="mobile-sidebar" aria-label="Mobil Navigasyon">
+    <!-- Sidebar Header -->
+    <div class="sidebar-header">
+                <img class="w-[120px]" src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png"
+            alt="Youthside Logo" />
+                <button id="sidebar-close-btn" class="sidebar-close-btn" aria-label="Menüyü Kapat">
+            <span class="material-symbols-outlined">close</span>
+        </button>
+    </div>
+
+    <!-- Nav Links -->
+    <div class="sidebar-nav">
+        <!-- TODO: NAVBAR EKLENECEK -->
+        <!-- <a href="https://talentpickup.co/" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">apartment</span> Şirketler
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">work</span> İlanlar
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">event</span> Etkinlikler
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">star</span> Ayrıcalıklar
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">school</span> Okullar
+        </a> -->
+
+                <!-- Misafir: Giriş Yap Linki -->
+        <div class="sidebar-divider"></div>
+        <a href="https://talentpickup.co/giris-yap/" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">login</span> Giriş Yap
+        </a>
+            </div>
+
+    <!-- CTA -->
+        <div class="sidebar-cta">
+        <a href="https://talentpickup.co/kayit-ol/" class="sidebar-cta-btn sidebar-cta-btn--primary">Kayıt Ol</a>
+        <a href="https://talentpickup.co/giris-yap/" class="sidebar-cta-btn sidebar-cta-btn--outline">Giriş Yap</a>
+    </div>
+    </nav>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Duyuru Çubuğu (Announcement Bar)
+         Neden: Scroll sırasında auto-hide olur (scroll-handler.js).
+    ═══════════════════════════════════════════════════════════════════ -->
+<!-- <div id="announcement-bar"
+    class="announcement-bar bg-gradient-to-r from-primary-500 to-primary-800 text-white text-xs sm:text-sm py-3 px-4 text-center font-medium relative z-50">
+    <div class="container mx-auto flex justify-center md:justify-between items-center max-w-7xl">
+        <span class="truncate hidden md:inline">Kadın liderlerden ilham almaya hazır mısın? 4-5 Mart'ta fiziksel, 6
+            Mart tarihlerinde online Inspiring Women Career Summit!</span>
+        <span class="md:hidden">Inspiring Women Career Summit Başlıyor!</span>
+        <button
+            class="bg-white/10 hover:bg-white/20 text-white text-xs py-1.5 px-4 rounded-full ml-4 whitespace-nowrap transition backdrop-blur-sm border border-white/10">
+            Hemen Bilet Al
+        </button>
+    </div>
+</div> -->
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Header — Ana Navigasyon
+         Neden primary renk: Kayıt Ol butonu siyah yerine primary palette
+         kullanarak marka tutarlılığı sağlar.
+    ═══════════════════════════════════════════════════════════════════ -->
+<header
+    class="bg-surface-light/80 dark:bg-surface-dark/90 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 sticky top-0 z-50 transition-colors duration-300">
+    <div class="container mx-auto px-4 max-w-7xl">
+        <div class="flex items-center justify-between h-16 md:h-20">
+            <!-- Hamburger (Mobil) -->
+            <button id="hamburger-btn" class="hamburger-btn lg:hidden" aria-label="Menüyü Aç">
+                <span class="material-symbols-outlined text-2xl text-gray-700 dark:text-white">menu</span>
+            </button>
+
+            <!-- Logo -->
+            <a class="flex-shrink-0 flex items-center" href="https://talentpickup.co/">
+                <img class="w-[120px] md:w-[150px]"
+                    src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png"
+                    alt="Youthside Logo" />
+            </a>
+
+            <!-- Desktop Nav -->
+            <nav class="hidden lg:flex space-x-8 text-sm font-semibold text-gray-500 dark:text-gray-400">
+                <!-- TODO: NAVBAR EKLENECEK -->
+                <!-- <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2"
+                    href="">
+                    Şirketler <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    İlanlar <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    Etkinlikler <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    Ayrıcalıklar <span class="nav-link-underline"></span>
+                </a>
+                <div class="relative group py-2 cursor-pointer">
+                    <span
+                        class="flex items-center gap-1 hover:text-primary-600 dark:hover:text-white transition-colors">
+                        Okullar
+                        <span class="material-symbols-outlined text-[1.2rem]">expand_more</span>
+                    </span>
+                </div> -->
+            </nav>
+
+            <!-- Header Actions -->
+            <div class="flex items-center space-x-3 md:space-x-4">
+                                <!-- ═══ Misafir: Giriş Yap + Kayıt Ol ═══ -->
+                <a class="hidden sm:block text-sm font-medium hover:text-primary-600 dark:hover:text-white transition-colors"
+                    href="https://talentpickup.co/giris-yap/">Giriş Yap</a>
+                <a class="text-sm font-bold bg-primary-600 text-white px-5 md:px-6 py-2.5 rounded-full hover:bg-primary-700 transition shadow-lg shadow-primary-600/20"
+                    href="https://talentpickup.co/kayit-ol/">Kayıt Ol</a>
+                            </div>
+        </div>
+    </div>
+</header>
+
+<!-- User Dropdown JS (Sadece giriş yapmış kullanıcılar için yüklenir) -->
+
+    <!-- ═════════════════════════════════════════════════════════════════════
+         BÖLÜM: YENİ İLAN DETAY TASARIMI (Referans: Youthall)
+    ══════════════════════════════════════════════════════════════════════ -->
+    <main id="jobDetailApp" class="min-h-screen pt-12 pb-20 relative" v-cloak>
+
+        <!-- PROFİL TAMAMLAMA BİLGİLENDİRME MODALI (%75 altı için) -->
+        <div v-show="showProfileRequiredModal" class="fixed inset-0 z-[101] flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" @click="showProfileRequiredModal = false"></div>
+
+            <div class="bg-white dark:bg-gray-900 rounded-2xl shadow-xl w-full max-w-lg relative z-10 overflow-hidden border border-gray-100 dark:border-gray-800">
+                <div class="h-1.5 bg-gradient-to-r from-primary-700 via-primary-600 to-orange-500"></div>
+
+                <div class="p-6">
+                    <div class="flex items-start gap-4">
+                        <div class="w-12 h-12 rounded-xl bg-primary-50 text-primary-700 flex items-center justify-center flex-shrink-0">
+                            <span class="material-symbols-outlined text-[24px]">info</span>
+                        </div>
+                        <div class="min-w-0">
+                            <h3 class="text-lg font-extrabold text-gray-900 dark:text-white leading-tight">
+                                Başvuru İçin Profilini Tamamlamalısın
+                            </h3>
+                            <p class="mt-1 text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                                Bu ilana başvurmak için profil doluluk oranının en az
+                                <span class="font-bold">%{{ profileEligibility.threshold }}</span> olması gerekiyor.
+                                Şu anki oran:
+                                <span class="font-bold text-primary-700 dark:text-primary-300">%{{ profileEligibility.percentage }}</span>.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 p-3.5 rounded-xl border border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex gap-3 items-center">
+                        <img :src="jobImage"
+                            class="w-20 h-14 rounded-lg object-cover border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800"
+                            alt="İlan görseli"
+                            @error="onJobImageError" />
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-primary-700 dark:text-primary-300 uppercase tracking-wider">Başvurulacak İlan</p>
+                            <p class="mt-0.5 text-sm font-bold text-gray-900 dark:text-white truncate">{{ jobTitle }}</p>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ companyName }}</p>
+                        </div>
+                    </div>
+
+                    <div v-if="profileEligibility.missingFields.length > 0" class="mt-4">
+                        <p class="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Tamamlanması Önerilen Alanlar</p>
+                        <div class="flex flex-wrap gap-2">
+                            <span v-for="(field, idx) in profileEligibility.missingFields" :key="idx"
+                                class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-100 dark:bg-primary-900/20 dark:text-primary-300 dark:border-primary-800">
+                                {{ field.label || field.field }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-6 py-4 border-t border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 flex justify-end gap-2.5">
+                    <button @click="showProfileRequiredModal = false"
+                        class="px-4 py-2.5 text-sm font-semibold rounded-xl bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
+                        Sonra
+                    </button>
+                    <button @click="goToProfileCompletion"
+                        class="px-5 py-2.5 text-sm font-bold rounded-xl text-white bg-gradient-to-r from-primary-600 to-orange-500 hover:from-primary-700 hover:to-orange-600 shadow-[0_4px_14px_0_rgba(240,76,17,0.35)] transition-colors inline-flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[18px]">person_check</span>
+                        Profili Tamamla
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ÖN ELEME SOULARI MODALI (422 Hatalarında Aktif Olur) -->
+        <div v-show="showQuestionsModal" class="fixed inset-0 z-[100] flex items-center justify-center p-4">
+            <!-- Modal Backdrop -->
+            <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" @click="showQuestionsModal = false"></div>
+
+            <!-- Modal Content -->
+            <div
+                class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl w-full max-w-2xl relative z-10 flex flex-col max-h-[90vh] overflow-hidden">
+                <!-- Header -->
+                <div
+                    class="px-6 py-5 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between bg-white dark:bg-gray-800 z-20">
+                    <h3 class="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                        Başvuru Adımları
+                    </h3>
+                    <button @click="showQuestionsModal = false"
+                        class="text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 border-gray-200 dark:border-gray-600 rounded-full w-8 h-8 flex items-center justify-center">
+                        <span class="material-symbols-outlined text-[20px]">close</span>
+                    </button>
+                </div>
+
+                <!-- Body (Scrollable) -->
+                <div class="p-6 overflow-y-auto space-y-8 flex-1">
+                    <p class="text-sm text-gray-600 dark:text-gray-400 -mt-2">Lütfen işverenin ilettiği aşağıdaki ön
+                        eleme sorularını yanıtlayarak başvurunuzu tamamlayın.</p>
+
+                    <div v-for="(q, index) in questions" :key="q.id" class="flex flex-col gap-3">
+                        <label :for="'q_' + q.id"
+                            class="text-sm font-semibold text-gray-800 dark:text-gray-200 leading-snug">
+                            {{ q.text }}
+                            <span v-if="q.is_required" class="text-red-500 font-bold ml-1" title="Zorunlu">*</span>
+                        </label>
+
+                        <!-- Short Text / Text -->
+                        <input v-if="q.type === 'short_text' || q.type === 'text'" type="text" :id="'q_' + q.id" v-model="answers[q.id]"
+                            class="w-full rounded-xl border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-colors shadow-sm"
+                            placeholder="Cevabınızı yazın...">
+
+                        <!-- Long Text / Paragraf -->
+                        <textarea v-else-if="q.type === 'long_text' || q.type === 'paragraf'" :id="'q_' + q.id"
+                            v-model="answers[q.id]" rows="4"
+                            class="w-full rounded-xl border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:ring-primary-500 focus:border-primary-500 transition-colors shadow-sm"
+                            placeholder="Detaylı cevabınızı yazın..."></textarea>
+
+                        <!-- Multi Options (Select / Radio / Checkbox) -->
+                        <div v-else-if="Array.isArray(q.options) && q.options.length > 0"
+                            class="flex flex-col gap-2 mt-1">
+
+                            <!-- Radio -->
+                            <template v-if="q.type === 'radio'">
+                                <label v-for="(opt, optIdx) in q.options" :key="optIdx"
+                                    class="flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors"
+                                    :class="answers[q.id] === opt.text ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/30 dark:border-primary-700' : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'">
+                                    <input type="radio" :name="'q_' + q.id" :value="opt.text" v-model="answers[q.id]"
+                                        class="text-primary-600 focus:ring-primary-500 w-5 h-5 border-gray-300 dark:border-gray-500 bg-transparent">
+                                    <span class="text-sm font-medium"
+                                        :class="answers[q.id] === opt.text ? 'text-primary-800 dark:text-primary-200' : 'text-gray-700 dark:text-gray-300'">{{
+                                        opt.text }}</span>
+                                </label>
+                            </template>
+
+                            <!-- Checkbox -->
+                            <template v-else-if="q.type === 'checkbox'">
+                                <label v-for="(opt, optIdx) in q.options" :key="optIdx"
+                                    class="flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors"
+                                    :class="(Array.isArray(answers[q.id]) && answers[q.id].includes(opt.text)) ? 'bg-primary-50 border-primary-300 dark:bg-primary-900/30 dark:border-primary-700' : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'">
+                                    <input type="checkbox" :value="opt.text" v-model="answers[q.id]"
+                                        class="text-primary-600 focus:ring-primary-500 w-5 h-5 rounded-md border-gray-300 dark:border-gray-500 bg-transparent">
+                                    <span class="text-sm font-medium"
+                                        :class="(Array.isArray(answers[q.id]) && answers[q.id].includes(opt.text)) ? 'text-primary-800 dark:text-primary-200' : 'text-gray-700 dark:text-gray-300'">{{
+                                        opt.text }}</span>
+                                </label>
+                            </template>
+
+                            <!-- Select (Standart Select / Mobil uyumu daha iyi olduğu için tercih edildi) -->
+                            <template v-else-if="q.type === 'select'">
+                                <select v-model="answers[q.id]" :id="'q_' + q.id"
+                                    class="w-full rounded-xl border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200 focus:ring-primary-500 focus:border-primary-500 transition-colors shadow-sm cursor-pointer">
+                                    <option value="" disabled selected>Lütfen bir seçenek belirleyin</option>
+                                    <option v-for="(opt, optIdx) in q.options" :key="optIdx" :value="opt.text">{{
+                                        opt.text }}</option>
+                                </select>
+                            </template>
+
+                        </div>
+                    </div>
+
+                    <!-- Sözleşmeler -->
+                    <div v-if="contracts && contracts.length > 0" class="mt-8 border-t border-gray-100 dark:border-gray-700 pt-6">
+                        <p class="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-4">
+                            Lütfen başvurunuzu tamamlamak için aşağıdaki onayları verin:
+                        </p>
+                        <div class="space-y-3">
+                            <label v-for="contract in contracts" :key="contract.id"
+                                class="flex items-start gap-3 p-3 rounded-xl border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer transition-colors"
+                                :class="{ 'bg-primary-50 border-primary-300 dark:bg-primary-900/30 dark:border-primary-700' : acceptedContracts[contract.id] }">
+                                <input type="checkbox" v-model="acceptedContracts[contract.id]"
+                                    class="mt-0.5 text-primary-600 focus:ring-primary-500 w-5 h-5 rounded-md border-gray-300 dark:border-gray-500 bg-transparent flex-shrink-0">
+                                <span class="text-sm font-medium text-gray-700 dark:text-gray-300 leading-snug">
+                                    Okudum ve onaylıyorum: 
+                                    <a :href="contract.file_url" target="_blank" @click.stop class="text-primary-600 hover:underline">
+                                        {{ contract.title }}
+                                    </a>
+                                    <span v-if="contract.is_required" class="text-red-500 font-bold ml-1" title="Zorunlu">*</span>
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <div
+                    class="px-6 py-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex justify-end gap-3 z-20">
+                    <button @click="showQuestionsModal = false" type="button"
+                        class="px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-xl hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors shadow-sm">
+                        İptal
+                    </button>
+                    <button @click="submitQuestions" :disabled="isApplying"
+                        class="px-6 py-2.5 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl shadow-[0_4px_14px_0_rgba(240,76,17,0.39)] transition-colors flex items-center justify-center gap-2">
+                        <span v-if="isApplying"
+                            class="material-symbols-outlined animate-spin text-[20px]">progress_activity</span>
+                        Yanıtla ve Başvur
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="container mx-auto px-4 max-w-6xl">
+            <!-- Geri Dön Linki -->
+            <a href="https://talentpickup.co/anadolu-isuzu/ilanlar"
+                class="inline-flex items-center gap-2 text-gray-500 hover:text-primary-600 transition-colors mb-6 font-medium text-sm">
+                <span class="material-symbols-outlined text-base">arrow_back</span>
+                Tüm İlanlara Dön
+            </a>
+
+            <!-- ÜST BİLGİ (HEADER) ALANI -->
+            <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-10">
+                <div class="flex items-center gap-5">
+                    <!-- Şirket Logosu (Tıklanabilir → Şirket Profili) -->
+                    <a href="https://talentpickup.co/anadolu-isuzu" title="Anadolu Isuzu Profili"
+                        class="w-20 h-20 md:w-24 md:h-24 rounded-2xl bg-white shadow-sm border border-gray-100 dark:border-gray-800 p-2 flex-shrink-0 flex items-center justify-center hover:shadow-md transition-shadow">
+                        <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png"
+                            alt="Anadolu Isuzu" class="max-w-full max-h-full object-contain">
+                    </a>
+
+                    <!-- İlan Başlığı ve Şirket Adı (Tıklanabilir → Şirket Profili) -->
+                    <div>
+                        <a href="https://talentpickup.co/anadolu-isuzu"
+                            class="text-gray-500 dark:text-gray-400 font-semibold text-sm md:text-base mb-1 hover:text-primary-600 transition-colors inline-block">
+                            Anadolu Isuzu                        </a>
+                        <h1
+                            class="text-2xl md:text-3xl lg:text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight leading-tight">
+                            Maliyet Muhasebe Proje Stajyeri 🚀                         </h1>
+                    </div>
+                </div>
+
+                <!-- Sağ Taraf Başvur Butonu -->
+                <div class="w-full md:w-auto mt-4 md:mt-0">
+                                        <a href="https://talentpickup.co/giris-yap/?redirect_url=https%3A%2F%2Ftalentpickup.co%2Fanadolu-isuzu%2Filanlar%2Fanadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1&amp;from_job_apply=1&amp;job_id=692013c4-3fcb-45d2-afc7-028320655ea1&amp;company_id=f69a4242-f39a-4617-8fb6-0f57934778c8&amp;job_title=Maliyet+Muhasebe+Proje+Stajyeri+%F0%9F%9A%80+&amp;company_name=Anadolu+Isuzu&amp;job_image=https%3A%2F%2Fyouthsidecdn.doracdn.com%2Fyouthside%2Fcompanies%2Fanadolu-isuzu%2Fjobs%2F1793800520_ab06a1aa.jpg&amp;threshold=75"
+                        class="inline-block w-full md:w-auto bg-primary-600 hover:bg-primary-700 text-white font-bold py-3.5 px-8 rounded-full shadow-lg shadow-primary-600/30 transition transform hover:-translate-y-1 active:scale-95 text-center">
+                        Hemen Başvur
+                    </a>
+                                    </div>
+            </div>
+
+            <!-- İKİ KOLONLU GÖVDE (GRID) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+
+                <!-- SOL KOLON: İLAN İÇERİĞİ -->
+                <div class="lg:col-span-8 space-y-10">
+
+                                        <!-- Kapak Görseli -->
+                    <div
+                        class="w-full rounded-[2rem] overflow-hidden shadow-sm border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-900">
+                        <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793800520_ab06a1aa.jpg" alt="Maliyet Muhasebe Proje Stajyeri 🚀 "
+                            class="w-full h-auto object-cover">
+                    </div>
+                    
+                    <!-- HTML İçerik (Veritabanından Gelen Ham Veri) -->
+                    <div
+                        class="bg-white dark:bg-gray-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-gray-800 p-6 md:p-10 overflow-hidden">
+                        <!-- Tailwind Typography Plugin kullanılarak HTML render edilir -->
+                        <div
+                            class="job-description prose prose-sm md:prose-base dark:prose-invert max-w-none text-gray-800 dark:text-gray-200 w-full">
+                            <h3><strong>Yolumuz Gelecek Gücümüz Sen!</strong></h3><p></p><p>Bu yolculukta, <strong>Maliyet Muhasebe Proje Stajyeri</strong> olarak gücümüze ortak olacak takım arkadaşları arıyoruz!</p><p></p><p>Enerjin deneyimimizle buluşacak, gerçek iş süreçlerinde yer alarak kendini geliştireceğin bir staj deneyimi seni bekliyor.</p><p></p><p> Anadolu Isuzu’da kariyerine güçlü bir başlangıç yapmaya hazır mısın? 💥</p><p></p><h3>🎯 Kimleri Arıyoruz?</h3><p>Aşağıdaki niteliklere sahipsen, seni aramızda görmek isteriz:</p><ul><li>🎓 Üniversitelerin İktisadi ve İdari Bilimler Fakültesi bölümlerinde öğrenim görüyorsan veya yeni mezunsan</li><li>📊 Muhasebe ve maliyet alanında kariyer hedefliyorsan</li><li>⚙️ ERP ve SAP sistemleri hakkında bilgi sahibiysen (tercihen)</li><li>💻 MS Office programlarını etkin kullanabiliyorsan</li><li>🌍 İngilizceyi iş ortamında kullanabilecek seviyedeysen</li><li>🤝 Takım çalışmasına yatkın ve iletişimin kuvvetliyse</li><li>🏢 Haftaiçi minimum 3-4 gün ofisten çalışabilecek durumdaysan</li></ul><p></p><h3>🔧 Staj Süresince Neler Yapacaksın?</h3><ul><li>📊 Maliyet muhasebesi süreçlerine destek olmak</li><li>📈 Veri analizi ve raporlama çalışmalarına katkı sağlamak</li><li>🧾 Finansal süreçlerin takibinde aktif rol almak</li><li>⚙️ ERP ve SAP sistemleri üzerinden veri giriş ve kontrol süreçlerine destek olmak</li><li>📌 İlgili birimlerle koordineli çalışarak süreçlerin iyileştirilmesine katkıda bulunmak</li></ul><p></p><h3>✨ Seni Nasıl Bir Deneyim Bekliyor?</h3><ul><li>Gerçek finans ve muhasebe süreçlerinde aktif rol alma</li><li>Veri analizi ve raporlama becerilerini geliştirme</li><li>Kurumsal sistemler (ERP &amp; SAP) ile çalışma deneyimi kazanma</li><li>Alanında uzman ekiplerle birlikte çalışma fırsatı</li></ul><p></p><h3>🌍 Biz Kimiz?</h3><p>Anadolu Isuzu olarak, 50’den fazla ülkede faaliyet gösteren, iş hacminin büyük bölümünü uluslararası pazarlardan elde eden güçlü bir otomotiv şirketiyiz.</p><p>1984 yılından bu yana; Anadolu Grubu, Isuzu Motors Limited ve Itochu ortaklığıyla ticari araç üretiminde faaliyet gösteriyor; kamyon, midibüs, otobüs ve pick-up segmentlerinde geniş ürün gamımızla global pazarda iddiamızı sürdürüyoruz.</p>                        </div>
+
+                        <!-- Paylaşım / Footer Kısmı -->
+                        <div
+                            class="hidden mt-12 pt-8 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between">
+                            <p class="text-sm text-gray-500 dark:text-gray-400">
+                                Bu ilanı arkadaşlarınla paylaş:
+                            </p>
+                            <div class="flex gap-2">
+                                <button
+                                    class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 hover:bg-blue-100 flex items-center justify-center transition"
+                                    title="LinkedIn'de Paylaş">
+                                    <span class="font-bold">in</span>
+                                </button>
+                                <button
+                                    class="w-10 h-10 rounded-full bg-gray-100 text-gray-600 hover:bg-gray-200 flex items-center justify-center transition"
+                                    title="Bağlantıyı Kopyala">
+                                    <span class="material-symbols-outlined text-[1.2rem]">link</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- SAĞ KOLON: ŞİRKET KARTI + DETAYLAR (SIDEBAR - STICKY) -->
+                <div class="lg:col-span-4 lg:sticky lg:top-24 space-y-6">
+
+                    <!-- ── Şirket Bilgi Kartı (Referans: Youthall) ──────────────────
+                         Mühendislik Notu: Kapak görseli + üzerine binen logo ile
+                         görsel hiyerarşi oluşturuldu. Tüm veriler $company array'inden çekilir.
+                    ── -->
+                    <div
+                        class="bg-white dark:bg-gray-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
+
+                        <!-- Kapak Görseli (Background) -->
+                        <div
+                            class="relative h-32 md:h-36 bg-gradient-to-r from-primary-600 to-primary-400 overflow-hidden">
+                                                        <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png" alt="Anadolu Isuzu"
+                                class="w-full h-full object-cover">
+                                                    </div>
+
+                        <!-- Logo (Kapak üzerine binen — negatif margin) -->
+                        <div class="px-6 -mt-10 relative z-10">
+                            <a href="https://talentpickup.co/anadolu-isuzu"
+                                class="block w-20 h-20 rounded-2xl bg-white dark:bg-gray-800 border-4 border-white dark:border-gray-900 shadow-md p-2 flex items-center justify-center hover:shadow-lg transition-shadow">
+                                <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png"
+                                    alt="Anadolu Isuzu" class="max-w-full max-h-full object-contain">
+                            </a>
+                        </div>
+
+                        <!-- Şirket Bilgileri -->
+                        <div class="px-6 pt-3 pb-6">
+                            <!-- Şirket Adı + Onay Rozeti -->
+                            <a href="https://talentpickup.co/anadolu-isuzu" class="group">
+                                <h3
+                                    class="text-lg font-bold text-gray-900 dark:text-white group-hover:text-primary-600 transition-colors flex items-center gap-1.5">
+                                    Anadolu Isuzu                                                                        <span
+                                        class="material-symbols-outlined text-blue-500 text-lg [font-variation-settings:'FILL'_1]"
+                                        title="Onaylı Şirket">verified</span>
+
+                                                                    </h3>
+                            </a>
+
+                            <!-- Kısa Açıklama (max 120 karakter) -->
+                                                                                    <p class="text-sm text-gray-500 dark:text-gray-400 mt-2 leading-relaxed line-clamp-3">
+                                Geleceği Birlikte Tasarlayalım! 🚀 Otomotiv sektörüne yön veren bir şirketin parçası olmaya hazır mısın? Anadolu Isuzu&amp;#3...                            </p>
+                            
+                            <!-- Sektör + Çalışan Sayısı -->
+
+
+                            <!-- Kuruluş Yılı + Çalışan Sayısı (Detaylı Grid) -->
+                                                        <div class="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-gray-100 dark:border-gray-800">
+                                                                <div>
+                                    <p
+                                        class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider">
+                                        Çalışan</p>
+                                    <p class="text-sm font-bold text-gray-900 dark:text-white mt-0.5">
+                                        1.001-5.000                                    </p>
+                                </div>
+                                                                                                <div>
+                                    <p
+                                        class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider">
+                                        Sektör</p>
+                                    <p class="text-sm font-bold text-gray-900 dark:text-white mt-0.5">
+                                        Otomotiv                                    </p>
+                                </div>
+                                                            </div>
+                            
+                            <!-- Profili Görüntüle Butonu -->
+                            <a href="https://talentpickup.co/anadolu-isuzu"
+                                class="mt-5 w-full inline-flex items-center justify-center gap-2 text-sm font-bold text-primary-600 dark:text-primary-400 border-2 border-primary-600 dark:border-primary-400 hover:bg-primary-600 hover:text-white dark:hover:bg-primary-500 dark:hover:text-white px-4 py-2.5 rounded-xl transition-all duration-200">
+                                <span class="material-symbols-outlined text-base">domain</span>
+                                Şirket Profilini Görüntüle
+                            </a>
+                        </div>
+                    </div>
+
+                    <div
+                        class="bg-white dark:bg-gray-900 rounded-[2rem] shadow-sm border border-gray-100 dark:border-gray-800 overflow-hidden">
+                        <div class="p-6 md:p-8">
+                            <h2
+                                class="text-xl font-bold text-gray-900 dark:text-white mb-8 border-b border-gray-100 dark:border-gray-800 pb-4">
+                                Detaylar
+                            </h2>
+
+                            <ul class="space-y-6">
+
+                                <!-- Departman (Orijinal veritabanında category olarak geçebilir, title'dan da çıkarılabilir, şimdilik statik kategori basıyoruz) -->
+                                <li class="flex items-start gap-4">
+                                    <div
+                                        class="mt-1 w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-900/20 flex flex-shrink-0 items-center justify-center text-blue-600">
+                                        <span class="material-symbols-outlined font-light">business_center</span>
+                                    </div>
+                                    <div>
+                                        <p
+                                            class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider mb-0.5">
+                                            Departman</p>
+                                        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                                            Çeşitli Departmanlar                                        </p>
+                                    </div>
+                                </li>
+
+                                <!-- İlan Türü -->
+                                <li class="flex items-start gap-4">
+                                    <div
+                                        class="mt-1 w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 flex flex-shrink-0 items-center justify-center text-indigo-600">
+                                        <span class="material-symbols-outlined font-light">bookmark</span>
+                                    </div>
+                                    <div>
+                                        <p
+                                            class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider mb-0.5">
+                                            İlan Türü</p>
+                                        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                                            Staj                                             (Ofis)                                        </p>
+                                    </div>
+                                </li>
+
+                                <!-- Yayınlanma Tarihi -->
+                                <li class="flex items-start gap-4">
+                                    <div
+                                        class="mt-1 w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-900/20 flex flex-shrink-0 items-center justify-center text-teal-600">
+                                        <span class="material-symbols-outlined font-light">calendar_today</span>
+                                    </div>
+                                    <div>
+                                        <p
+                                            class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider mb-0.5">
+                                            Yayınlanma Tarihi</p>
+                                        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                                            05 Kasım 2026                                        </p>
+                                    </div>
+                                </li>
+
+                                <!-- Son Başvuru Tarihi -->
+                                                                <li class="flex items-start gap-4">
+                                    <div
+                                        class="mt-1 w-10 h-10 rounded-xl bg-red-50 dark:bg-red-900/20 flex flex-shrink-0 items-center justify-center text-red-600">
+                                        <span class="material-symbols-outlined font-light">schedule</span>
+                                    </div>
+                                    <div>
+                                        <p
+                                            class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider mb-0.5">
+                                            Son Başvuru</p>
+                                        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                                            31 Aralık 2026                                        </p>
+                                    </div>
+                                </li>
+                                
+                                <!-- Çalışma Lokasyonları -->
+                                <li class="flex items-start gap-4">
+                                    <div
+                                        class="mt-1 w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-900/20 flex flex-shrink-0 items-center justify-center text-orange-600">
+                                        <span class="material-symbols-outlined font-light">map</span>
+                                    </div>
+                                    <div>
+                                        <p
+                                            class="text-xs text-gray-400 dark:text-gray-500 font-bold uppercase tracking-wider mb-0.5">
+                                            Çalışma Lokasyonları</p>
+                                        <p class="text-sm font-semibold text-gray-900 dark:text-white">
+                                            Kocaeli                                        </p>
+                                    </div>
+                                </li>
+
+                            </ul>
+                        </div>
+
+                        <!-- Sabit Alt Buton (Mobilde Görünür) -->
+                        <div class="bg-gray-50 dark:bg-gray-800/50 p-6 border-t border-gray-100 dark:border-gray-800">
+                                                        <a href="https://talentpickup.co/giris-yap/?redirect_url=https%3A%2F%2Ftalentpickup.co%2Fanadolu-isuzu%2Filanlar%2Fanadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1&amp;from_job_apply=1&amp;job_id=692013c4-3fcb-45d2-afc7-028320655ea1&amp;company_id=f69a4242-f39a-4617-8fb6-0f57934778c8&amp;job_title=Maliyet+Muhasebe+Proje+Stajyeri+%F0%9F%9A%80+&amp;company_name=Anadolu+Isuzu&amp;job_image=https%3A%2F%2Fyouthsidecdn.doracdn.com%2Fyouthside%2Fcompanies%2Fanadolu-isuzu%2Fjobs%2F1793800520_ab06a1aa.jpg&amp;threshold=75"
+                                class="block w-full bg-primary-600 hover:bg-primary-700 text-white font-bold py-3.5 px-6 rounded-[1rem] shadow-lg shadow-primary-600/30 transition transform hover:-translate-y-1 active:scale-95 text-center text-lg">
+                                Hemen Başvur
+                            </a>
+                                                    </div>
+                    </div>
+
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <footer class="bg-gray-900 text-white py-4 md:py-6 border-t border-gray-800 relative overflow-hidden">
+    <div class="footer-glow"></div>
+    <div class="container mx-auto px-4 max-w-7xl relative z-10 flex flex-col md:flex-row items-center justify-between gap-4">
+        <a class="block w-28 md:w-36" href="https://talentpickup.co/">
+            <img src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png" alt="Youthside Logo" class="w-full h-auto">
+        </a>
+        <div class="text-sm text-gray-500 text-center md:text-right">
+            &copy; 2026 - Anadolu Isuzu
+        </div>
+    </div>
+</footer>    <!-- ═══ JS Modülleri (DIP: Init sırası app.js tarafından yönetilir) ═══ -->
+<!-- Neden combine_url: Alt dizinlerdeki sayfalarda (sirket-profili/) göreli yol bozulur -->
+<script src="https://talentpickup.co/js/sidebar.js"></script>
+<script src="https://talentpickup.co/js/cookie-consent.js"></script>
+<script src="https://talentpickup.co/js/scroll-handler.js"></script>
+<script src="https://talentpickup.co/js/app.js"></script>
+
+<!--
+      ╔════════════════════════════════════════════════════════════════════╗
+      ║  © 2026 — Ferhat Cengiz                                           ║
+      ║  Bu sayfa Youthside ATS projesinin ilk yapboz parçasıdır.         ║
+      ║  SOLID + DRY + Clean Architecture prensipleriyle geliştirildi.    ║
+      ╚════════════════════════════════════════════════════════════════════╝
+    -->
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: JSON-LD Yapılandırılmış Veri (Schema.org)
+         Neden body sonunda?
+           1. Sayfa içeriğini bloklamaz (render-blocking değil)
+           2. Google bu etiketi body içinde de okur
+           3. SEO best practice: içerikten ayrı, bakımı kolay
+
+         Eklenen şemalar:
+           a. Organization → Şirket bilgileri (Google'ın "Knowledge Panel"ı)
+           b. BreadcrumbList → SERP'te ekmek kırıntısı (CTR +15%)
+           c. WebPage → Sayfa meta bilgisi
+    ═══════════════════════════════════════════════════════════════════ -->
 <script type="application/ld+json">
 {
-  "@context": "https://schema.org",
-  "@type": "JobPosting",
-  "title": "Staj Programı",
-  "description": "<p>Staj programı açıklaması...</p>",
-  "datePosted": "2026-09-01",
-  "validThrough": "2026-11-30",
-  "employmentType": "FULL_TIME",
-  "hiringOrganization": {
-    "@type": "Organization",
-    "name": "Anadolu Isuzu",
-    "sameAs": "https://www.anadolu-isuzu.com"
-  },
-  "jobLocation": {
-    "@type": "Place",
-    "address": {
-      "@type": "Text",
-      "content": "Bursa, Türkiye"
-    }
-  }
-}
-</script>
-</head><body>
-<div class="detail">
-  <h1 class="job-title">Staj Programı</h1>
-  <div class="company-name">Anadolu Isuzu</div>
-  <div class="company-location">Bursa</div>
-  <div class="qualifications-and-job-description">
-    <p>Staj programı açıklaması...</p>
-  </div>
-</div>
-</body></html>
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "Organization",
+            "@id": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1#organization",
+            "name": "Anadolu Isuzu",
+            "url": "https://anadoluisuzu.com.tr",
+            "logo": {
+                "@type": "ImageObject",
+                "url": "https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png",
+                "width": 200,
+                "height": 200
+            },
+            "image": {
+                "@type": "ImageObject",
+                "url": "https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png",
+                "width": 1200,
+                "height": 630
+            },
+            "description": "Geleceği Birlikte Tasarlayalım! 🚀 Otomotiv sektörüne yön veren bir şirketin parçası olmaya hazır mısın? Anadolu Isuzu&#39;da her fikir değerli, her birey eşit. 🌟 Kim olduğunuzdan çok, neler yapabileceğinizi önemsiyoruz. Tüm çalışanlarımızın potansiyellerini en iyi şekilde ortaya koymaları için farklı yeteneklerin buluştuğu bir ortamda, adil ve kapsayıcı bir iş kültürü inşa etmek için birlikte çalışıyoruz. Biz Kimiz?Anadolu Isuzu olarak; üretim gücümüz, mühendislik yetkinliğimiz ve yenilikçi bakış açımızla ticari araç sektörünün öncü şirketlerinden biri olarak faaliyet gösteriyoruz.Kamyon, kamyonet, midibüs ve otobüs üretimindeki uzmanlığımızla; Çayırova Şekerpınar’daki modern üretim tesisimiz ve güçlü Ar-Ge altyapımızla otomotivin geleceğini tasarlıyoruz.Temelleri 1965 yılında atılan şirketimiz, bugün Anadolu Grubu, Isuzu Motors Limited ve Itochu ortaklığıyla global ölçekte faaliyet gösteren güçlü bir yapıya sahip.44 ülkede 37 distribütörlük ile uluslararası pazarda rekabet gücümüzü sürdürülebilir şekilde büyütmeye devam ediyoruz.Farklılıklarımızla Büyüyor, Eşitlikle Güçleniyoruz! Anadolu Isuzu’da her fikir önemli, her birey değerlidir. Sen de bu yolculukta yer almak için başvurunu hemen yap!",
+            "foundingDate": "Bilinmiyor",
+            "numberOfEmployees": {
+                "@type": "QuantitativeValue",
+                "minValue": 0,
+                "maxValue": 0
+            },
+            "address": {
+                "@type": "PostalAddress",
+                "streetAddress": "Şekerpınar, Otomotiv Cd. No:2, 41435 ÇAYIROVA/Çayırova/Kocaeli"
+            },
+            "sameAs": [
+                {
+                    "platform": "linkedin",
+                    "url": "https://www.linkedin.com/company/anadolu-isuzu/?originalSubdomain=tr"
+                },
+                {
+                    "platform": "twitter",
+                    "url": "https://x.com/AnadoluIsuzu"
+                },
+                {
+                    "platform": "facebook",
+                    "url": "https://www.facebook.com/AnadoluIsuzu/"
+                },
+                {
+                    "platform": "instagram",
+                    "url": "https://www.instagram.com/anadoluisuzu/"
+                }
+            ],
+            "industry": "Otomotiv"
+        },
+        {
+            "@type": "BreadcrumbList",
+            "@id": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1#breadcrumb",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": 1,
+                    "name": "Ana Sayfa",
+                    "item": "https://talentpickup.co"
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 2,
+                    "name": "Şirketler",
+                    "item": "https://talentpickup.co/sirketler"
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 3,
+                    "name": "Anadolu Isuzu",
+                    "item": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1"
+                }
+            ]
+        },
+        {
+            "@type": "WebPage",
+            "@id": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1#webpage",
+            "url": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1",
+            "name": "Maliyet Muhasebe Proje Stajyeri 🚀  | Anadolu Isuzu | Youthside",
+            "description": "Anadolu Isuzu şirketindeki Maliyet Muhasebe Proje Stajyeri 🚀  pozisyonu için iş ilanı detayları ve başvuru sayfası.",
+            "inLanguage": "tr-TR",
+            "isPartOf": {
+                "@type": "WebSite",
+                "name": "Youthside",
+                "url": "https://talentpickup.co"
+            },
+            "about": {
+                "@id": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1#organization"
+            },
+            "breadcrumb": {
+                "@id": "https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1#breadcrumb"
+            }
+        }
+    ]
+}</script>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         MODÜL: VUE APP (Başvuru İşlemi - API Bağlantılı)
+    ═══════════════════════════════════════════════════════════════════ -->
+    <script>
+        const { createApp } = Vue;
+
+        createApp({
+            data() {
+                return {
+                    // Aktif ilan bağlamı: ortak modüle job_id/company_id geçmek için tutulur.
+                    jobId: '692013c4-3fcb-45d2-afc7-028320655ea1',
+                    companyId: 'f69a4242-f39a-4617-8fb6-0f57934778c8',
+                    jobTitle: "Maliyet Muhasebe Proje Stajyeri \ud83d\ude80 ",
+                    companyName: "Anadolu Isuzu",
+                    jobImage: "https:\/\/youthsidecdn.doracdn.com\/youthside\/companies\/anadolu-isuzu\/jobs\/1793800520_ab06a1aa.jpg",
+                    profileCompletionUrl: "https:\/\/talentpickup.co\/panelim\/profilim\/",
+                    loginRedirectUrl: "https:\/\/talentpickup.co\/giris-yap\/?redirect_url=https%3A%2F%2Ftalentpickup.co%2Fanadolu-isuzu%2Filanlar%2Fanadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1&from_job_apply=1&job_id=692013c4-3fcb-45d2-afc7-028320655ea1&company_id=f69a4242-f39a-4617-8fb6-0f57934778c8&job_title=Maliyet+Muhasebe+Proje+Stajyeri+%F0%9F%9A%80+&company_name=Anadolu+Isuzu&job_image=https%3A%2F%2Fyouthsidecdn.doracdn.com%2Fyouthside%2Fcompanies%2Fanadolu-isuzu%2Fjobs%2F1793800520_ab06a1aa.jpg&threshold=75",
+                    profileCompletionRedirectUrl: '',
+                    showProfileRequiredModal: false,
+                    profileEligibility: {
+                        percentage: 0,
+                        threshold: 75,
+                        missingFields: []
+                    },
+                    // Ortak modül state'i (sorular/sözleşmeler/başvuru durumu) eklenir.
+                    ...window.YSJobApplicationModule.createState({
+                        btnText: 'Hemen Başvur'
+                    })
+                };
+            },
+            mounted() {
+                // Sadece giriş yapmış kullanıcılar için kontrol et
+                
+                // Zorunlu/isteğe bağlı sözleşmeleri çek
+                this.getContracts();
+                // O ilana ait tüm ön eleme sorularını çek
+                this.getQuestions();
+            },
+            methods: {
+                // Ortak modül metotlarını bu Vue instance'ına enjekte eder.
+                ...window.YSJobApplicationModule.methods,
+                async getQuestions() {
+                    // Detail açılır açılmaz ilanın ön eleme sorularını hazırlarız.
+                    await this.jobApplyLoadQuestions({
+                        jobId: this.jobId
+                    });
+                },
+                async getContracts() {
+                    // Sözleşmeleri şirket bazlı public endpoint'ten çekeriz.
+                    await this.jobApplyLoadContracts({
+                        jobId: this.jobId,
+                        companyId: this.companyId
+                    });
+                },
+                async checkIfApplied() {
+                    // Butonu doğru göstermek için önceki başvuru durumu kontrol edilir.
+                    await this.jobApplyCheckIfApplied({
+                        jobId: this.jobId,
+                        appliedText: 'Başvuruldu'
+                    });
+                },
+                sanitizeSameOriginUrl(url) {
+                    try {
+                        const parsed = new URL(String(url || ''), window.location.origin);
+                        return parsed.origin === window.location.origin ? parsed.href : '';
+                    } catch (_) {
+                        return '';
+                    }
+                },
+                onJobImageError(event) {
+                    if (event?.target) {
+                        event.target.src = 'https://talentpickup.co/img/placeholder-company.webp';
+                    }
+                },
+                buildProfileCompletionRedirectUrl(threshold = 75) {
+                    const currentUrl = this.sanitizeSameOriginUrl(window.location.href);
+                    const params = new URLSearchParams();
+                    params.set('redirect_url', currentUrl);
+                    params.set('from_job_apply', '1');
+                    // Profile sayfasında direkt başvuru yapabilmek için kimlikler query'ye yazılır.
+                    params.set('job_id', this.jobId || '');
+                    params.set('company_id', this.companyId || '');
+                    params.set('threshold', String(threshold || 75));
+                    params.set('job_title', this.jobTitle || '');
+                    params.set('company_name', this.companyName || '');
+                    params.set('job_image', this.jobImage || '');
+
+                    return `${this.profileCompletionUrl}?${params.toString()}`;
+                },
+                openProfileRequiredModal(eligibilityData = {}) {
+                    const threshold = Number(eligibilityData.threshold || 75);
+                    const percentage = Number(eligibilityData.percentage || 0);
+                    const missingFields = Array.isArray(eligibilityData.missing_fields) ? eligibilityData.missing_fields : [];
+
+                    this.profileEligibility = {
+                        percentage: Number.isFinite(percentage) ? percentage : 0,
+                        threshold: Number.isFinite(threshold) && threshold > 0 ? threshold : 75,
+                        missingFields
+                    };
+                    this.profileCompletionRedirectUrl = this.buildProfileCompletionRedirectUrl(this.profileEligibility.threshold);
+                    this.showProfileRequiredModal = true;
+                },
+                goToProfileCompletion() {
+                    const target = this.profileCompletionRedirectUrl || this.buildProfileCompletionRedirectUrl(75);
+                    window.location.href = target;
+                },
+                async ensureProfileEligibility() {
+                    try {
+                        const response = await window.$api.get('/candidates/profile-completeness');
+                        const data = response.data?.data || {};
+
+                        const threshold = Number(data.threshold || 75);
+                        const percentage = Number(data.percentage || 0);
+                        const isEligible = data.is_eligible === true || percentage >= threshold;
+
+                        if (isEligible) return true;
+
+                        this.openProfileRequiredModal({
+                            threshold,
+                            percentage,
+                            missing_fields: data.missing_fields || []
+                        });
+                        return false;
+                    } catch (error) {
+                        console.error('[PROFIL_ELIGIBILITY_HATASI]', error);
+                        if (error.response?.status === 401) {
+                            window.location.href = this.loginRedirectUrl;
+                            return false;
+                        }
+                        window.$toast.error('Profil uygunluk kontrolü yapılamadı. Lütfen tekrar deneyin.');
+                        return false;
+                    }
+                },
+                async applyToJob() {
+                    // Tüm başvuru orkestrasyonu ortak modül üzerinden yürütülür.
+                    return this.jobApplyRun({
+                        jobId: this.jobId,
+                        companyId: this.companyId,
+                        beforeApply: () => this.ensureProfileEligibility(),
+                        defaultText: 'Hemen Başvur',
+                        applyingText: 'Başvuruluyor...',
+                        appliedText: 'Başvuruldu'
+                    });
+                },
+                submitQuestions() {
+                    // Modal içi "Yanıtla ve Başvur" aksiyonu ortak validasyon + submit akışıdır.
+                    return this.jobApplySubmitQuestions({
+                        jobId: this.jobId,
+                        companyId: this.companyId,
+                        beforeApply: () => this.ensureProfileEligibility(),
+                        defaultText: 'Hemen Başvur',
+                        applyingText: 'Başvuruluyor...',
+                        appliedText: 'Başvuruldu'
+                    });
+                }
+            }
+        }).mount('#jobDetailApp');
+    </script>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         MODÜL: İLAN GÖRÜNTÜLENME SAYACI (Client-Side Dedup + AJAX)
+         
+         Mühendislik Kararı:
+           - Session/Cookie kullanılMADI → Sunucu RAM tasarrufu.
+           - localStorage + 24h TTL → Aynı kullanıcı/aynı ilan 24 saat
+             içinde tekrar görüntülerse sayaç artmaz.
+           - Her sayfa yüklemesinde 24h'den eski kayıtlar temizlenir
+             → Client RAM şişmez.
+           - navigator.sendBeacon tercih edildi → Non-blocking, sayfa
+             kapansa bile istek tamamlanır.
+    ═══════════════════════════════════════════════════════════════════ -->
+    <script>
+        (function () {
+            'use strict';
+
+            // Sabitler (Magic string/number yasağı — CONSTANTS olarak tanımlı)
+            var STORAGE_KEY = 'ys_jv';           // youthside job views
+            var TTL_MS = 24 * 60 * 60 * 1000; // 24 saat (milisaniye)
+            var JOB_ID = '692013c4-3fcb-45d2-afc7-028320655ea1';
+            var ENDPOINT = 'https://talentpickup.co/sirket-profili/ilanlar/_increment-view.php';
+
+            /**
+             * localStorage'dan görüntülenme haritasını güvenli şekilde oku.
+             * Parse hatası olursa boş obje döner (Fail Safe prensibi).
+             */
+            function getViewMap() {
+                try {
+                    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+                } catch (_) {
+                    return {};
+                }
+            }
+
+            /**
+             * 24 saatten eski kayıtları temizle (Garbage Collection).
+             * Neden: localStorage sınırsız büyümesini engellemek için.
+             *        Her sayfa yüklemesinde O(n) maliyetle çalışır ama
+             *        n değeri pratikte çok küçüktür (kullanıcı 100 ilan açsa bile ~2KB).
+             */
+            function purgeExpired(map) {
+                var now = Date.now();
+                var cleaned = {};
+                for (var id in map) {
+                    if (map.hasOwnProperty(id) && (now - map[id]) < TTL_MS) {
+                        cleaned[id] = map[id];
+                    }
+                }
+                return cleaned;
+            }
+
+            /**
+             * Ana iş mantığı: Görüntülenme kaydı yoksa veya süresi dolmuşsa
+             * sunucuya increment isteği gönder.
+             */
+            function trackView() {
+                var map = getViewMap();
+
+                // 1. Otomatik temizlik (Garbage Collection)
+                map = purgeExpired(map);
+
+                // 2. Bu ilan daha önce 24h içinde görüntülendi mi?
+                if (map[JOB_ID]) {
+                    // Zaten sayıldı, tekrar artırma
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+                    return;
+                }
+
+                // 3. Yeni görüntüleme — sunucuya bildir
+                var payload = JSON.stringify({ job_id: JOB_ID });
+
+                // sendBeacon: Non-blocking, sayfa kapansa bile tamamlanır
+                // Fallback: fetch (eski tarayıcılar için)
+                if (navigator.sendBeacon) {
+                    var blob = new Blob([payload], { type: 'application/json' });
+                    navigator.sendBeacon(ENDPOINT, blob);
+                } else {
+                    fetch(ENDPOINT, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: payload,
+                        keepalive: true
+                    }).catch(function () {
+                        // Sessiz hata — kullanıcı deneyimini bozma
+                        console.warn('[UYARI] Görüntülenme sayacı gönderilemedi.');
+                    });
+                }
+
+                // 4. localStorage'a kaydet (24h boyunca tekrar sayılmasın)
+                map[JOB_ID] = Date.now();
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+            }
+
+            // Sayfa yüklendiğinde çalıştır
+            trackView();
+        })();
+    </script>
+</body>
+
+</html>

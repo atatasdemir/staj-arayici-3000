@@ -37,6 +37,19 @@ class SourceError(RuntimeError):
     """A scrape failure for one source; recorded in scrape_sources.error."""
 
 
+def keyword_hit(needles: list[str], text: str) -> bool:
+    """Advisory keyword match: True when no filter is set or a needle matches.
+
+    Used by adapters that read a *dedicated* category page (all items are
+    already internships), where a hard keyword match would hide legitimate
+    listings whose title simply does not repeat the search term.
+    """
+    if not needles:
+        return True
+    hay = (text or "").casefold()
+    return any(needle in hay for needle in needles)
+
+
 @dataclass(slots=True)
 class Listing:
     """One listing exactly as the adapter found it (no DB concerns here)."""

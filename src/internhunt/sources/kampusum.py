@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.base import Listing, SourceAdapter, SourceError, keyword_hit
 
 BASE_URL = "https://kampusum.co"
 LISTING_URL = f"{BASE_URL}/staj-ilanlari"
@@ -150,6 +150,75 @@ def extract_contacts(html: str, description_text: str = "") -> tuple[str, str, s
                 phones.append(phone)
 
     return (emails[0] if emails else ""), (phones[0] if phones else ""), basvuru
+
+
+# Locations that only name a country (or are empty) cannot be checked against the
+# configured city list - rejecting them would throw away every nationwide listing
+# (kampusum detail pages report jobLocation as a bare "TR").
+_COUNTRY_LABELS = {
+    "tr",
+    "türkiye",
+    "turkiye",
+    "turkey",
+    "de",
+    "almanya",
+    "germany",
+    "nl",
+    "hollanda",
+    "netherlands",
+    "fr",
+    "fransa",
+    "france",
+    "gb",
+    "uk",
+    "ingiltere",
+    "united kingdom",
+    "it",
+    "italya",
+    "italy",
+    "es",
+    "ispanya",
+    "spain",
+    "us",
+    "usa",
+    "amerika",
+    "united states",
+    "az",
+    "azerbaycan",
+    "ru",
+    "rusya",
+    "romanya",
+    "romania",
+    "polonya",
+    "poland",
+    "bulgaristan",
+    "bulgaria",
+    "gürcistan",
+    "georgia",
+    "ırak",
+    "iran",
+    "suriye",
+    "kuveyt",
+    "katar",
+    "suudi arabistan",
+}
+
+
+def is_country_level_location(location: str) -> bool:
+    """True when the location names no city, so a city filter must not reject it.
+
+    Handles the three shapes seen live: empty string, a bare ISO country code
+    written uppercase ("TR"), and a country name ("Türkiye").
+    """
+    raw = (location or "").strip()
+    if not raw:
+        return True
+    if raw.casefold() in _COUNTRY_LABELS:
+        return True
+    # Bare ISO code such as "TR"/"DE": short, alphabetic, uppercase.
+    if len(raw) <= 3 and raw.isalpha() and raw.isupper():
+        return True
+    return False
 
 
 def _load_jsonld_objects(html: str) -> list[dict]:
@@ -289,12 +358,18 @@ class KampusumAdapter(SourceAdapter):
         # We fetch the staj list and apply client-side keyword/location filtering.
         resp = self.http.get(LISTING_URL)
         cards = parse_list_cards(resp.text)
+        self.log(f"kampusum: {len(cards)} raw card(s) parsed from listing page", "info")
         if not cards:
-            self.log("kampusum: no listing cards found", "warning")
+            self.log(
+                "kampusum: no listing cards found - page structure changed, "
+                "empty, or the response is not the staj list",
+                "warning",
+            )
             return []
 
         needles = [k.casefold() for k in keywords if k.strip()]
-        out: list[Listing] = []
+        candidates: list[Listing] = []
+        skipped_location = 0
         for card in cards:
             try:
                 detail_resp = self.http.get(card.url)
@@ -303,16 +378,47 @@ class KampusumAdapter(SourceAdapter):
                 self.log(f"detail fetch failed: {card.url} ({exc})", "warning")
                 continue
             if listing is None:
+                self.log(f"no parseable detail content: {card.url}", "warning")
                 continue
-            hay = f"{listing.title} {listing.description} {listing.location}".casefold()
-            if needles and not any(n in hay for n in needles):
-                continue
-            if locations:
-                loc_hay = (listing.location or "").casefold()
-                if loc_hay and not any(loc.casefold() in loc_hay for loc in locations):
+            # City filter: a country-level or empty location cannot disprove the
+            # configured cities, so it must not reject the listing.
+            if locations and not is_country_level_location(listing.location):
+                loc_hay = listing.location.casefold()
+                if not any(city.casefold() in loc_hay for city in locations):
+                    skipped_location += 1
                     continue
-            out.append(listing)
+            candidates.append(listing)
 
+        out = [
+            item
+            for item in candidates
+            if keyword_hit(needles, f"{item.title} {item.description} {item.location}")
+        ]
+        if needles and candidates and not out:
+            # /staj-ilanlari is a dedicated internship category page: every item
+            # is already an internship, so a keyword miss must not hide them all.
+            self.log(
+                f"kampusum: keyword filter dropped all {len(candidates)} "
+                "listing(s); keeping them (dedicated staj category page)",
+                "warning",
+            )
+            out = candidates
+        if skipped_location:
+            self.log(
+                f"kampusum: skipped {skipped_location} listing(s) outside the "
+                f"configured cities ({', '.join(locations)})",
+                "info",
+            )
+
+        self.log(
+            f"kampusum: {len(out)} listing(s) kept "
+            f"({len(candidates)} passed location, {len(cards)} raw card(s))",
+            "info",
+        )
         if not out:
-            self.log("kampusum: 0 listings after filtering", "warning")
+            self.log(
+                "kampusum: 0 listings after filtering - check the city list "
+                "and keyword filters in config.yaml",
+                "warning",
+            )
         return out

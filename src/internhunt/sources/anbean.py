@@ -10,8 +10,13 @@ Site facts (verified during milestone 5):
   disabled by default in config.yaml and should be enabled knowingly.
 - Listing pages are server-rendered HTML. Internship list:
   https://anbeankampus.co/ilanlar/staj-ilanlari/
+  The list is paginated with `?page=N` (6 pages / 120 cards observed live);
+  the adapter walks every page until one adds nothing new.
 - Cards expose onclick location.href to detail page, title (h6 title attr),
   type and "Son Basvuru" date text, and a disabled/active apply button.
+  A card whose apply button reads "Basvurular Tamamlandi" is closed and is
+  skipped (live check: every card on the first pages can be closed - that is a
+  real "0 open listings", not a selector failure, and is logged as such).
 - Detail pages expose og:title/og:description/og:url, title includes
   "Son Basvuru Tarihi: DD.MM.YYYY" (fixture-verified), and an apply link.
 
@@ -26,7 +31,7 @@ from datetime import datetime, timezone
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.base import Listing, SourceAdapter, SourceError, keyword_hit
 
 BASE_URL = "https://anbeankampus.co"
 LISTING_URL = f"{BASE_URL}/ilanlar/staj-ilanlari/"
@@ -281,29 +286,97 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
 class AnbeanAdapter(SourceAdapter):
     id = "anbean"
 
+    # The internship list is paginated (?page=2 .. ?page=6 observed live); page 1
+    # alone hides most of the catalogue. Stop as soon as a page adds nothing new,
+    # which also protects against a server that ignores the page parameter.
+    MAX_PAGES = 10
+
+    def _page_url(self, page: int) -> str:
+        return LISTING_URL if page == 1 else f"{LISTING_URL}?page={page}"
+
+    def _fetch_cards(self) -> dict[str, Card]:
+        """Fetch every page of the internship list, keyed by detail URL."""
+        merged: dict[str, Card] = {}
+        for page in range(1, self.MAX_PAGES + 1):
+            try:
+                resp = self.http.get(self._page_url(page))
+            except SourceError as exc:
+                if page == 1:
+                    raise
+                if "HTTP 404" in str(exc):
+                    # No such page = normal end of the paginated list.
+                    self.log(f"anbean: end of pagination at page {page}", "info")
+                else:
+                    self.log(
+                        f"anbean: page {page} fetch failed, stopping pagination: {exc}",
+                        "warning",
+                    )
+                break
+            page_cards = parse_cards(resp.text)
+            if not page_cards:
+                break
+            fresh = 0
+            for card in page_cards:
+                if card.url not in merged:
+                    merged[card.url] = card
+                    fresh += 1
+            if fresh == 0:
+                break
+        return merged
+
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
-        # Anbean internship list is a single public page; keywords/locations are
-        # not supported as server-side filters (no documented query params). We
-        # fetch the internship list and filter client-side by keywords.
+        # Anbean exposes no server-side keyword/location filters (no documented
+        # query params beyond ?page=N); every page of the internship list is
+        # fetched, then filtering happens client-side.
         _ = locations
-        resp = self.http.get(LISTING_URL)
-        cards = parse_cards(resp.text)
+        merged = self._fetch_cards()
+        cards = list(merged.values())
+        self.log(f"anbean: {len(cards)} raw card(s) parsed from the internship list", "info")
         if not cards:
-            self.log("anbean: no cards parsed from listing page", "warning")
+            self.log(
+                "anbean: no cards parsed from listing page - page structure "
+                "changed, empty, or the response is blocked",
+                "warning",
+            )
             return []
 
         needles = [k.casefold() for k in keywords if k.strip()]
+        open_cards = [card for card in cards if not card.closed]
+        skipped_closed = len(cards) - len(open_cards)
+        live_cards = [card for card in open_cards if not is_past_deadline(card.deadline)]
+        skipped_deadline = len(open_cards) - len(live_cards)
+
+        if skipped_closed:
+            self.log(f"anbean: skipped {skipped_closed} closed listing(s)", "info")
+        if skipped_deadline:
+            self.log(f"anbean: skipped {skipped_deadline} past-deadline listing(s)", "info")
+
+        if not live_cards:
+            # Not a selector problem: the cards parsed fine, they are just closed.
+            self.log(
+                f"anbean: all {len(cards)} listing(s) are closed or past their "
+                "deadline - the site currently has no open internships",
+                "warning",
+            )
+            return []
+
+        matched = [
+            card
+            for card in live_cards
+            if keyword_hit(needles, f"{card.title} {card.snippet}")
+        ]
+        if needles and not matched:
+            # /ilanlar/staj-ilanlari/ only contains internships already, so a
+            # keyword miss must not hide every open listing.
+            self.log(
+                f"anbean: keyword filter dropped all {len(live_cards)} open "
+                "listing(s); keeping them (dedicated staj category page)",
+                "warning",
+            )
+            matched = live_cards
+
         out: list[Listing] = []
-        for card in cards:
-            hay = f"{card.title} {card.snippet}".casefold()
-            if needles and not any(n in hay for n in needles):
-                continue
-            if card.closed:
-                self.log(f"skip closed listing: {card.title}", "info")
-                continue
-            if is_past_deadline(card.deadline):
-                self.log(f"skip past-deadline listing: {card.title} ({card.deadline})", "info")
-                continue
+        for card in matched:
             try:
                 detail_resp = self.http.get(card.url)
                 listing = parse_detail(detail_resp.text, str(detail_resp.url))
@@ -336,6 +409,11 @@ class AnbeanAdapter(SourceAdapter):
                 listing.employment_type = card.employment_type or "Staj"
             out.append(listing)
 
+        self.log(
+            f"anbean: {len(out)} listing(s) kept of {len(cards)} raw card(s) "
+            f"({len(matched)} after keyword filter)",
+            "info",
+        )
         if not out:
             self.log("anbean: 0 listings after keyword/deadline filtering", "warning")
         return out

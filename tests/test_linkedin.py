@@ -143,6 +143,59 @@ def test_adapter_search_authwall_raises_clear_error():
         adapter.search(["staj"], ["Turkey"])
 
 
+def test_adapter_stops_detail_fetches_after_first_429():
+    """First 429 on a detail page -> no further /jobs/view/ requests that run."""
+    detail_hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://www.linkedin.com/jobs/search"):
+            return httpx.Response(200, text=SEARCH_HTML)
+        if "/jobs/view/" in url:
+            detail_hits.append(url)
+            return httpx.Response(429, text="too many requests")
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = LinkedInAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["Turkey"])
+
+    # Both cards still come back (card-only data) ...
+    assert len(listings) == 2
+    assert all(item.title for item in listings)
+    # ... but only ONE card's detail URL was ever requested (the 429 may be
+    # retried internally by HttpClient, so count distinct URLs, not hits).
+    assert len(set(detail_hits)) == 1, f"detail fetches were not stopped: {detail_hits}"
+    assert any("detail fetching stopped for the rest of this run" in m for _, m in logs)
+
+
+def test_adapter_stops_detail_fetches_after_authwall_page():
+    """An authwall/checkpoint page on a detail stops detail fetching too."""
+    detail_hits: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://www.linkedin.com/jobs/search"):
+            return httpx.Response(200, text=SEARCH_HTML)
+        if "/jobs/view/" in url:
+            detail_hits.append(url)
+            return httpx.Response(200, text=AUTHWALL_HTML)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = LinkedInAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["Turkey"])
+
+    assert len(listings) == 2
+    assert len(set(detail_hits)) == 1, f"detail fetches were not stopped: {detail_hits}"
+    assert any("detail blocked" in m for _, m in logs)
+    assert any("detail fetching stopped for the rest of this run" in m for _, m in logs)
+
+
 # ----------------------------------------------------------- add-by-URL
 
 def test_import_linkedin_url_parses_and_normalizes():

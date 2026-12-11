@@ -1,18 +1,1153 @@
-<html><body>
-<div class="jobs" id="internshipsGrid">
-  <a class="job-card" href="/anadolu-isuzu/ilanler/12345">
-    <h3 class="title">Staj Programı</h3>
-    <div class="company">Anadolu Isuzu</div>
-    <div class="location">Bursa</div>
-    <span class="deadline">30 Kasım 2026</span>
-    <div class="employment-type">Full-time</div>
-  </a>
-  <a class="job-card" href="/anadolu-isuzu/ilanler/67890">
-    <h3 class="title">Mühendislik Stajı</h3>
-    <div class="company">Anadolu Isuzu</div>
-    <div class="location">İstanbul</div>
-    <span class="deadline">15 Ekim 2026</span>
-    <div class="employment-type">Part-time</div>
-  </a>
+<!doctype html>
+<html lang="tr">
+
+
+<head>
+  <!--
+      ═══════════════════════════════════════════════════════════════════
+      SEO KATMANI
+      Neden bu sırayla?
+        1. charset/viewport → tarayıcı karakter setini bilmeden diğer
+           etiketleri yorumlayamaz. Her zaman ilk ikisi bunlar olmalı.
+        2. canonical → arama motoruna "bu sayfanın gerçek URL'i budur"
+           der; duplicate content cezasını önler.
+        3. meta description → SERP snippet kaynağıdır (max 155 karakter).
+        4. Open Graph / Twitter → sosyal medya paylaşım önizlemeleri.
+        5. robots → index/follow politikası.
+        6. JSON-LD (body sonu) → Google'ın rich result'lar için kullandığı
+           yapılandırılmış veri, içerikten ayrı tutulur (SEO best practice).
+      ═══════════════════════════════════════════════════════════════════
+    -->
+
+  <!-- ── Öncelikli Meta Etiketler (Kritik Sıra) ── -->
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+  <!-- ── Canonical URL ──────────────────────────────────────────────
+         Neden zorunlu: Farklı URL parametreleri (utm_source, ?tab=ilanlar)
+         ile aynı sayfa birden fazla URL'de görünebilir. Canonical,
+         hangi URL'in "gerçek" sayfa olduğunu Google'a bildirir.
+    ──────────────────────────────────────────────────────────────── -->
+  <link rel="canonical" href="https://youthside.co/anadolu-isuzu/ilanlar" />
+
+  <!-- ── Title (50–60 karakter ideal) ─────────────────────────────
+         Format: [Şirket Adı] Kariyer & İlanları | [Platform]
+         Neden: Anahtar kelimeyi başa almak CTR'yi artırır.
+    ──────────────────────────────────────────────────────────────── -->
+  <title>
+    Anadolu Isuzu İş İlanları | Youthside  </title>
+
+  <!-- ── Meta Description (120–155 karakter) ───────────────────────
+         Neden: Google'ın SERP'te gösterdiği snippet. Doğrudan
+         sıralamayı etkilemez ama CTR'yi ciddi ölçüde artırır.
+    ──────────────────────────────────────────────────────────────── -->
+  <meta name="description" content="Anadolu Isuzu açık pozisyonları, staj ve iş ilanları. Anadolu Isuzu kariyer fırsatlarını Youthside&#039;da keşfet." />
+
+  <!-- ── Meta Keywords (Google artık kullanmıyor ama Yandex/Bing kullanıyor) ── -->
+  <meta name="keywords" content="Anadolu Isuzu iş ilanı, Anadolu Isuzu açık pozisyon, Anadolu Isuzu staj, youthside ilanlar" />
+
+  <!-- ── Robots Direktifi ───────────────────────────────────────────
+         index: sayfayı arama sonuçlarına ekle
+         follow: sayfadaki linkleri tara
+         max-snippet: snippet karakter sınırı (Google)
+         max-image-preview: büyük görsel önizleme
+         max-video-preview: video önizleme
+    ──────────────────────────────────────────────────────────────── -->
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
+
+  <!-- ── Yazar & Dil ─────────────────────────────────────────────── -->
+  <meta name="author" content="Youthside" />
+  <meta http-equiv="content-language" content="tr-TR" />
+
+  <!-- ════════════════════════════════════════════════════════════════
+         OPEN GRAPH — Facebook, LinkedIn, WhatsApp, Slack önizlemeleri
+         og:type "profile" = kişi/kuruluş sayfası
+         og:image min 1200×630px önerilir (sosyal medya için)
+         ════════════════════════════════════════════════════════════════ -->
+  <meta property="og:type" content="profile" />
+  <meta property="og:url" content="https://youthside.co/anadolu-isuzu/ilanlar" />
+  <meta property="og:site_name" content="Youthside" />
+  <meta property="og:locale" content="tr_TR" />
+  <meta property="og:title" content="Anadolu Isuzu İş İlanları | Youthside" />
+  <meta property="og:description" content="Anadolu Isuzu iş ilanları ve açık pozisyonlar. Youthside üzerinden başvur." />
+  <meta property="og:image" content="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Anadolu Isuzu" />
+
+  <!-- ════════════════════════════════════════════════════════════════
+         TWITTER CARD — X (Twitter) paylaşım önizlemesi
+         summary_large_image: geniş görsel kartı (daha fazla tıklama)
+         ════════════════════════════════════════════════════════════════ -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:site" content="@youthside_co" />
+  <meta name="twitter:creator" content="@youthside_co" />
+  <meta name="twitter:title" content="Anadolu Isuzu İş İlanları | Youthside" />
+  <meta name="twitter:description" content="Anadolu Isuzu kariyer fırsatları ve iş ilanları." />
+  <meta name="twitter:image" content="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png" />
+  <meta name="twitter:image:alt" content="Anadolu Isuzu" />
+
+  <!-- ── Favicon & Touch Icons ──────────────────────────────────────
+         Neden önemli: Tarayıcı sekmesi + PWA kurulum simgesi.
+         Youthside'ın gerçek favicon URL'i kullanıldı.
+    ──────────────────────────────────────────────────────────────── -->
+  <link rel="icon" type="image/png" href="https://avatars.githubusercontent.com/u/185502418?v=4" sizes="32x32" />
+  <link rel="apple-touch-icon" href="https://avatars.githubusercontent.com/u/185502418?v=4" />
+
+  <!-- ═══ YOUTHSIDE GLOBAL CONFIG ═══ -->
+  <script src="https://talentpickup.co/js/conf.js?v=1796999129"></script>
+
+  <!-- ═══ CDN Kaynakları ═══ -->
+  <!-- Axios CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+  <script src="https://cdn.tailwindcss.com?plugins=forms,typography"></script>
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+    rel="stylesheet" />
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet" />
+
+  <!-- ═══ TOAST BİLDİRİMLERİ (Toastify JS) ═══ -->
+  <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css">
+  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/toastify-js"></script>
+  <script src="https://talentpickup.co/js/toast.js?v=1796999129"></script>
+
+  <!-- ═══ Tailwind Config ═══ -->
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            primary: {
+              DEFAULT: "#E30613",
+              50: "#fdf2f2",
+              100: "#fbe6e6",
+              200: "#f5c2c3",
+              300: "#ee9899",
+              400: "#e66366",
+              500: "#E30613",
+              600: "#c40510",
+              700: "#9e040d",
+              800: "#80050d",
+              900: "#6b0810",
+            },
+            accent: "#f04c11",
+            "background-light": "#fdfdfd",
+            "background-dark": "#111827",
+            "surface-light": "#ffffff",
+            "surface-dark": "#1f2937",
+            "text-light": "#1f2937",
+            "text-dark": "#f3f4f6",
+            "text-muted-light": "#6b7280",
+            "text-muted-dark": "#9ca3af",
+          },
+          fontFamily: {
+            sans: ["Inter", "sans-serif"]
+          },
+          borderRadius: {
+            DEFAULT: "0.5rem",
+            xl: "1rem",
+            "2xl": "1.5rem",
+            "3xl": "2rem",
+          },
+          boxShadow: {
+            card: "0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)",
+            hover: "0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)",
+            soft: "0 10px 40px -10px rgba(0,0,0,0.05)",
+            glow: "0 0 20px rgba(240,76,17,0.3)",
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- ═══ CSS Modülleri (SOLID: Her dosya tek sorumluluk) ═══ -->
+  <!-- Neden combine_url: Alt dizinlerdeki sayfalarda (sirket-profili/) göreli yol bozulur -->
+  <link rel="stylesheet" href="https://talentpickup.co/css/variables.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/base.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/layout.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/components.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/header.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/footer.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/sidebar.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/cookie-consent.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/animations.css" />
+  <link rel="stylesheet" href="https://talentpickup.co/css/mobile.css" />
+</head>
+<body
+    class="text-text-light dark:text-text-dark font-sans transition-colors duration-300 antialiased overflow-x-hidden">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Arka Plan Dekorasyon Orbs
+         Neden: Sayfaya derinlik ve premium his katan ambient daireler.
+    ═══════════════════════════════════════════════════════════════════ -->
+<div class="fixed top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
+    <div
+        class="absolute top-[-10%] left-[-5%] w-[40rem] h-[40rem] bg-primary-100 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-pulse">
+    </div>
+    <div
+        class="absolute bottom-[-10%] right-[-5%] w-[30rem] h-[30rem] bg-blue-100 rounded-full mix-blend-multiply filter blur-3xl opacity-30">
+    </div>
 </div>
-</body></html>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Sidebar Overlay
+         Neden: Sidebar açıkken tıklanabilir karartma arka planı.
+    ═══════════════════════════════════════════════════════════════════ -->
+<div id="sidebar-overlay" class="overlay sidebar-overlay"></div>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Mobil Sidebar (Slide-In Navigasyon)
+         Neden: Mobilde hamburger → soldan kayan navigasyon paneli.
+         Bağımlılık: sidebar.js (jQuery)
+    ═══════════════════════════════════════════════════════════════════ -->
+<nav id="mobile-sidebar" class="mobile-sidebar" aria-label="Mobil Navigasyon">
+    <!-- Sidebar Header -->
+    <div class="sidebar-header">
+                <img class="w-[120px]" src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png"
+            alt="Youthside Logo" />
+                <button id="sidebar-close-btn" class="sidebar-close-btn" aria-label="Menüyü Kapat">
+            <span class="material-symbols-outlined">close</span>
+        </button>
+    </div>
+
+    <!-- Nav Links -->
+    <div class="sidebar-nav">
+        <!-- TODO: NAVBAR EKLENECEK -->
+        <!-- <a href="https://talentpickup.co/" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">apartment</span> Şirketler
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">work</span> İlanlar
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">event</span> Etkinlikler
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">star</span> Ayrıcalıklar
+        </a>
+        <a href="#" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">school</span> Okullar
+        </a> -->
+
+                <!-- Misafir: Giriş Yap Linki -->
+        <div class="sidebar-divider"></div>
+        <a href="https://talentpickup.co/giris-yap/" class="sidebar-nav-item">
+            <span class="material-symbols-outlined">login</span> Giriş Yap
+        </a>
+            </div>
+
+    <!-- CTA -->
+        <div class="sidebar-cta">
+        <a href="https://talentpickup.co/kayit-ol/" class="sidebar-cta-btn sidebar-cta-btn--primary">Kayıt Ol</a>
+        <a href="https://talentpickup.co/giris-yap/" class="sidebar-cta-btn sidebar-cta-btn--outline">Giriş Yap</a>
+    </div>
+    </nav>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Duyuru Çubuğu (Announcement Bar)
+         Neden: Scroll sırasında auto-hide olur (scroll-handler.js).
+    ═══════════════════════════════════════════════════════════════════ -->
+<!-- <div id="announcement-bar"
+    class="announcement-bar bg-gradient-to-r from-primary-500 to-primary-800 text-white text-xs sm:text-sm py-3 px-4 text-center font-medium relative z-50">
+    <div class="container mx-auto flex justify-center md:justify-between items-center max-w-7xl">
+        <span class="truncate hidden md:inline">Kadın liderlerden ilham almaya hazır mısın? 4-5 Mart'ta fiziksel, 6
+            Mart tarihlerinde online Inspiring Women Career Summit!</span>
+        <span class="md:hidden">Inspiring Women Career Summit Başlıyor!</span>
+        <button
+            class="bg-white/10 hover:bg-white/20 text-white text-xs py-1.5 px-4 rounded-full ml-4 whitespace-nowrap transition backdrop-blur-sm border border-white/10">
+            Hemen Bilet Al
+        </button>
+    </div>
+</div> -->
+
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: Header — Ana Navigasyon
+         Neden primary renk: Kayıt Ol butonu siyah yerine primary palette
+         kullanarak marka tutarlılığı sağlar.
+    ═══════════════════════════════════════════════════════════════════ -->
+<header
+    class="bg-surface-light/80 dark:bg-surface-dark/90 backdrop-blur-md border-b border-gray-100 dark:border-gray-800 sticky top-0 z-50 transition-colors duration-300">
+    <div class="container mx-auto px-4 max-w-7xl">
+        <div class="flex items-center justify-between h-16 md:h-20">
+            <!-- Hamburger (Mobil) -->
+            <button id="hamburger-btn" class="hamburger-btn lg:hidden" aria-label="Menüyü Aç">
+                <span class="material-symbols-outlined text-2xl text-gray-700 dark:text-white">menu</span>
+            </button>
+
+            <!-- Logo -->
+            <a class="flex-shrink-0 flex items-center" href="https://talentpickup.co/">
+                <img class="w-[120px] md:w-[150px]"
+                    src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png"
+                    alt="Youthside Logo" />
+            </a>
+
+            <!-- Desktop Nav -->
+            <nav class="hidden lg:flex space-x-8 text-sm font-semibold text-gray-500 dark:text-gray-400">
+                <!-- TODO: NAVBAR EKLENECEK -->
+                <!-- <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2"
+                    href="">
+                    Şirketler <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    İlanlar <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    Etkinlikler <span class="nav-link-underline"></span>
+                </a>
+                <a class="hover:text-primary-600 dark:hover:text-white transition-colors relative group py-2" href="#">
+                    Ayrıcalıklar <span class="nav-link-underline"></span>
+                </a>
+                <div class="relative group py-2 cursor-pointer">
+                    <span
+                        class="flex items-center gap-1 hover:text-primary-600 dark:hover:text-white transition-colors">
+                        Okullar
+                        <span class="material-symbols-outlined text-[1.2rem]">expand_more</span>
+                    </span>
+                </div> -->
+            </nav>
+
+            <!-- Header Actions -->
+            <div class="flex items-center space-x-3 md:space-x-4">
+                                <!-- ═══ Misafir: Giriş Yap + Kayıt Ol ═══ -->
+                <a class="hidden sm:block text-sm font-medium hover:text-primary-600 dark:hover:text-white transition-colors"
+                    href="https://talentpickup.co/giris-yap/">Giriş Yap</a>
+                <a class="text-sm font-bold bg-primary-600 text-white px-5 md:px-6 py-2.5 rounded-full hover:bg-primary-700 transition shadow-lg shadow-primary-600/20"
+                    href="https://talentpickup.co/kayit-ol/">Kayıt Ol</a>
+                            </div>
+        </div>
+    </div>
+</header>
+
+<!-- User Dropdown JS (Sadece giriş yapmış kullanıcılar için yüklenir) -->
+
+    <main class="min-h-screen pb-20">
+        <!-- ═══════════════════════════════════════════════════════════════════
+           BÖLÜM: Hero Section
+        ═══════════════════════════════════════════════════════════════════ -->
+<div class="hero-section relative w-full h-[60vh] min-h-[500px] overflow-hidden">
+    <div class="absolute inset-0 z-0">
+        <img alt="Anadolu Isuzu" class="w-full h-full object-cover object-center"
+            src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png" />
+        <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent"></div>
+        <div class="absolute inset-0 bg-gradient-to-r from-black/60 via-transparent to-transparent"></div>
+    </div>
+    <div class="container mx-auto px-4 max-w-7xl relative z-10 h-full flex flex-col justify-end pb-8 md:pb-12">
+        <div class="flex flex-col md:flex-row items-end gap-6 md:gap-8 mb-6 md:mb-8">
+            <!-- Şirket Logosu -->
+            <div
+                class="hero-logo w-24 h-24 md:w-40 md:h-40 bg-white rounded-3xl shadow-2xl flex items-center justify-center p-3 md:p-4 flex-shrink-0 hover:scale-105 transition-transform duration-500 relative group">
+                <div class="absolute inset-0 bg-gradient-to-br from-white to-gray-100 rounded-3xl opacity-50">
+                </div>
+                <div class="relative z-10">
+                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png" alt="Anadolu Isuzu Logo"
+                        class="w-full h-full object-contain" />
+                </div>
+            </div>
+            <!-- Şirket Bilgisi (Desktop) -->
+            <div class="hidden md:flex flex-grow pb-2 md:pb-4 text-white flex-col">
+                <div class="flex items-center gap-3 mb-2">
+                    <h1 class="hero-title text-3xl md:text-5xl font-extrabold tracking-tight">
+                        Anadolu Isuzu                    </h1>
+                                        <span
+                        class="material-symbols-outlined text-blue-400 text-2xl md:text-3xl [font-variation-settings:'FILL'_1]"
+                        title="Onaylanmış Hesap">verified</span>
+                                    </div>
+                <p class="hero-subtitle text-base md:text-lg text-gray-200 max-w-2xl mb-4 font-light">
+                                    </p>
+                <div
+                    class="flex flex-wrap items-center gap-x-4 md:gap-x-6 gap-y-2 text-xs md:text-sm text-gray-300 font-medium">
+                    <span class="flex items-center gap-2"><span
+                            class="material-symbols-outlined text-[1.1rem]">domain</span>
+                        Otomotiv                    </span>
+                    <!-- TODO: tkaipçi sayısı eklenecek. -->
+                    <span class="flex items-center gap-2"><span
+                            class="material-symbols-outlined text-[1.1rem]">location_on</span>
+                        Kocaeli,
+                        TR                    </span>
+                </div>
+            </div>
+            <!-- CTA Butonları (Desktop) -->
+            <!-- TODO: Butonları aktif et -->
+            <div class="hero-actions hidden md:flex gap-3 w-full md:w-auto">
+                <button
+                    class="hidden bg-primary-600 hover:bg-primary-700 text-white font-bold py-3 md:py-3.5 px-6 md:px-8 rounded-full shadow-lg shadow-primary-600/30 transition transform hover:-translate-y-1 active:scale-95 flex-1 md:flex-none flex items-center justify-center gap-2">
+                    <span class="material-symbols-outlined text-[1.2rem]">add</span>
+                    Takip Et
+                </button>
+                <button
+                    class="hidden glass-panel hover:bg-white/20 text-white font-semibold py-3 md:py-3.5 px-4 rounded-full transition flex items-center justify-center">
+                    <span class="material-symbols-outlined">more_horiz</span>
+                </button>
+            </div>
+        </div>
+        <!-- Profil Tab Bar (Desktop) -->
+        <div
+            class="profile-tabs glass-panel rounded-2xl p-2 hidden md:flex overflow-x-auto no-scrollbar gap-1 relative z-20">
+            <a class="px-4 md:px-6 py-2.5 text-gray-800 dark:text-white hover:bg-white/40 font-semibold rounded-xl text-sm transition whitespace-nowrap"
+                href="https://talentpickup.co/anadolu-isuzu">Şirket Kültürümüz</a>
+            <a class="px-4 md:px-6 py-2.5 bg-primary-600 text-white shadow-md font-bold rounded-xl text-sm transition whitespace-nowrap flex items-center gap-2"
+                href="https://talentpickup.co/anadolu-isuzu/ilanlar">
+                İlanlarımız
+                <span
+                    class="bg-white/25 text-white text-[10px] px-1.5 py-0.5 rounded-md font-bold">
+                    6                </span>
+            </a>
+
+            <a class="px-4 md:px-6 py-2.5 text-gray-800 dark:text-white hover:bg-white/40 font-semibold rounded-xl text-sm transition whitespace-nowrap flex items-center gap-2"
+                href="https://talentpickup.co/anadolu-isuzu/etkinlikler">
+                Etkinliklerimiz
+                <span
+                    class="bg-white text-primary-600 text-[10px] px-1.5 py-0.5 rounded-md font-bold">
+                    3                </span>
+            </a>
+
+                        <a class="px-4 md:px-6 py-2.5 text-gray-800 dark:text-white hover:bg-white/40 font-semibold rounded-xl text-sm transition whitespace-nowrap flex items-center gap-2"
+                href="https://talentpickup.co/anadolu-isuzu/oduller">
+                Ödüllerimiz
+            </a>
+            
+                        <a class="px-4 md:px-6 py-2.5 text-gray-800 dark:text-white hover:bg-white/40 font-semibold rounded-xl text-sm transition whitespace-nowrap flex items-center gap-2"
+                href="https://talentpickup.co/anadolu-isuzu/fotograflar">
+                Fotoğraflar
+            </a>
+            
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════
+           BÖLÜM: Mobil Profil Başlık Kartı (SADECE MOBİLDE GÖRÜNİR)
+        ═══════════════════════════════════════════════════════════════════ -->
+<div class="mobile-profile-header">
+    <div class="mobile-profile-logo">
+        <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png" alt="Anadolu Isuzu Logo" />
+    </div>
+    <div class="flex items-center gap-2 mb-1">
+        <h2 class="text-xl font-extrabold text-gray-900 dark:text-white tracking-tight">
+            Anadolu Isuzu        </h2>
+                <span class="material-symbols-outlined text-blue-400 text-lg [font-variation-settings:'FILL'_1]"
+            title="Onaylanmış Hesap">verified</span>
+            </div>
+    <p class="text-sm text-gray-500 dark:text-gray-400 mb-3 leading-relaxed">
+            </p>
+    <!-- Meta Bilgileri -->
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-500 font-medium mb-4">
+        <span class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[1rem] text-primary-500">domain</span>
+            Otomotiv        </span>
+        <!-- TODO: Takipçi sayısını DB'den çek -->
+        <!-- <span class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[1rem] text-primary-500">group</span>
+            0 takipçi
+        </span> -->
+        <span class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[1rem] text-primary-500">location_on</span>
+            Kocaeli,
+            TR        </span>
+    </div>
+    <!-- CTA Butonları -->
+    <!-- TODO: Butonları aktif et -->
+    <div class="hidden flex gap-2 mb-4">
+        <button
+            class="flex-1 bg-primary-600 hover:bg-primary-700 active:scale-95 text-white font-bold py-3 rounded-full shadow-lg shadow-primary-600/25 transition flex items-center justify-center gap-2 text-sm">
+            <span class="material-symbols-outlined text-[1.1rem]">add</span>
+            Takip Et
+        </button>
+        <button
+            class="w-12 h-12 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full transition flex items-center justify-center text-gray-500 flex-shrink-0">
+            <span class="material-symbols-outlined text-[1.1rem]">more_horiz</span>
+        </button>
+    </div>
+    <!-- Mobil Tab Bar -->
+    <div class="flex overflow-x-auto no-scrollbar gap-1 -mx-4 px-4 pb-0.5">
+        <a class="px-4 py-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-semibold rounded-full text-xs transition whitespace-nowrap"
+            href="https://talentpickup.co/anadolu-isuzu">Şirket Kültürümüz</a>
+        <a class="px-4 py-2 bg-primary-600 text-white font-bold shadow-sm rounded-full text-xs transition whitespace-nowrap flex items-center gap-1"
+            href="https://talentpickup.co/anadolu-isuzu/ilanlar">
+            İlanlarımız
+            <span
+                class="bg-white/25 text-white text-[9px] px-1.5 py-0.5 rounded font-bold">
+                6            </span>
+        </a>
+        <a class="px-4 py-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-semibold rounded-full text-xs transition whitespace-nowrap flex items-center gap-1"
+            href="https://talentpickup.co/anadolu-isuzu/etkinlikler">
+            Etkinliklerimiz
+            <span
+                class="bg-primary-50 text-primary-600 text-[9px] px-1.5 py-0.5 rounded font-bold">
+                3            </span>
+        </a>
+
+                <a class="px-4 py-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-semibold rounded-full text-xs transition whitespace-nowrap flex items-center gap-1"
+            href="https://talentpickup.co/anadolu-isuzu/oduller">
+            Ödüllerimiz
+        </a>
+        
+                <a class="px-4 py-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 font-semibold rounded-full text-xs transition whitespace-nowrap flex items-center gap-1"
+            href="https://talentpickup.co/anadolu-isuzu/fotograflar">
+            Fotoğraflar
+        </a>
+        
+    </div>
+</div>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             BÖLÜM: İlanlar İçeriği
+        ══════════════════════════════════════════════════════════════ -->
+        <div class="container mx-auto px-4 max-w-7xl mt-8 md:mt-12">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
+                <!-- Sol Kolon: İlanlar -->
+                <div class="lg:col-span-9 space-y-8">
+                    <section class="content-section">
+                        <div class="flex items-center gap-3 mb-6">
+                            <h2 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">
+                                İş İlanları
+                            </h2>
+                            <div class="section-divider"></div>
+                        </div>
+
+                        
+                                                <div class="space-y-4">
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-talent-pick-up-plus-1"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1795697415_0c4dabb6.jpg"
+                                        alt="Talent Pick Up Plus 🚀 "
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Talent Pick Up Plus 🚀                                         </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek, Gücümüz Sen!Bu yolculukta, Talent Pick-Up Plus Staj Programı kapsamında gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle ...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            30 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-maliyet-muhasebe-proje-stajyeri-1"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793800520_ab06a1aa.jpg"
+                                        alt="Maliyet Muhasebe Proje Stajyeri 🚀 "
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Maliyet Muhasebe Proje Stajyeri 🚀                                         </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek Gücümüz Sen!Bu yolculukta, Maliyet Muhasebe Proje Stajyeri olarak gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle buluşac...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            31 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-proje-yonetimi-proje-stajyeri"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793858139_404919b1.jpg"
+                                        alt="Proje Yönetimi Proje Stajyeri 🚀"
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Proje Yönetimi Proje Stajyeri 🚀                                        </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek Gücümüz Sen!Bu yolculukta, Proje Yönetim Proje Stajyeri olarak gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle buluşacak,...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            31 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-otobus-uretim-proje-stajyeri-1"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793098897_4fee283c.jpg"
+                                        alt="Otobüs Üretim Proje Stajyeri 🚀"
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Otobüs Üretim Proje Stajyeri 🚀                                        </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek Gücümüz Sen!Bu yolculukta, Otobüs Üretim Proje Stajyeri olarak gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle buluşacak,...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            31 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-uretim-planlama-proje-stajyeri-1"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1793091734_a52991be.jpg"
+                                        alt="Üretim Planlama Proje Stajyeri 🚀"
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Üretim Planlama Proje Stajyeri 🚀                                        </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek Gücümüz Sen!Bu yolculukta, Üretim Planlama Proje Stajyeri olarak gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle buluşaca...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            31 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                        <a href="https://talentpickup.co/anadolu-isuzu/ilanlar/anadolu-isuzu-urun-gelistirme-proje-stajyeri"
+                                class="flex flex-col md:flex-row gap-5 md:gap-6 bg-white dark:bg-surface-dark rounded-3xl p-4 md:p-6 border border-gray-100 dark:border-gray-800 hover:shadow-xl hover:border-primary-100 transition-all duration-300 group">
+                                <!-- Kapak Görseli -->
+                                <div
+                                    class="w-full md:w-64 flex-shrink-0 rounded-2xl overflow-hidden relative bg-white dark:bg-gray-900 aspect-[16/10]">
+                                    <img src="https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/jobs/1792743537_57651e1b.jpg"
+                                        alt="Ürün Geliştirme Proje Stajyeri  🚀"
+                                        class="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105" />
+                                    <div
+                                        class="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity">
+                                    </div>
+                                </div>
+
+                                <!-- İçerik -->
+                                <!-- Mühendislik Notu: flex child'lar için min-w-0 şarttır,
+                                             yoksa içerik parent genişliğini aşarak taşar (text overflow bug). -->
+                                <div class="flex-1 flex flex-col justify-center min-w-0 overflow-hidden">
+                                    <div>
+                                        <h3
+                                            class="text-xl md:text-2xl font-bold text-gray-900 dark:text-white leading-tight mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                                            Ürün Geliştirme Proje Stajyeri  🚀                                        </h3>
+                                        <div class="flex items-center gap-2 mb-3">
+                                            <span
+                                                class="bg-primary-50 text-primary-700 text-[11px] font-bold px-2 py-0.5 rounded-full">
+                                                Staj                                            </span>
+                                        </div>
+                                    </div>
+
+                                                                                                            <p
+                                        class="text-sm text-gray-500 dark:text-gray-400 mb-4 line-clamp-2 leading-relaxed overflow-hidden break-words">
+                                        Yolumuz Gelecek Gücümüz Sen!Bu yolculukta, Ürün Geliştirme Proje Stajyeri olarak gücümüze ortak olacak takım arkadaşları arıyoruz!Enerjin deneyimimizle buluşaca...                                    </p>
+                                    
+                                    <div class="flex flex-wrap gap-2 mb-4">
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">location_on</span>
+                                            Kocaeli                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">work</span>
+                                            Ofis                                        </span>
+                                        <span
+                                            class="inline-flex items-center gap-1.5 text-[11px] md:text-xs text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 px-2.5 py-1.5 rounded-lg font-medium">
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] text-gray-400">calendar_clock</span>
+                                            30 Aralık 2026                                        </span>
+                                    </div>
+
+                                    <div
+                                        class="flex items-center justify-end mt-auto pt-4 border-t border-gray-100 dark:border-gray-800">
+                                        <span
+                                            class="bg-primary-600 text-white font-bold text-xs md:text-sm px-4 py-2 rounded-xl inline-flex items-center gap-1.5 group-hover:bg-primary-700 group-hover:pr-3 transition-all">
+                                            İlanı İncele
+                                            <span
+                                                class="material-symbols-outlined text-[1rem] transform group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                                        </span>
+                                    </div>
+                                </div>
+                            </a>
+                                                    </div>
+                                            </section>
+                </div>
+
+                <!-- Sağ Kolon: Sidebar -->
+                
+<!-- Sağ Kolon: Sidebar Info (Sticky) -->
+<div class="lg:col-span-3">
+    <div class="sticky top-28 space-y-5">
+
+        <!-- ═════════════════════════════════════════════════
+             Şirket Bilgileri Kartı
+        ═════════════════════════════════════════════════ -->
+        <div
+            class="bg-primary-50/50 dark:bg-surface-dark rounded-2xl p-5 border-none shadow-soft relative overflow-hidden">
+            <!-- Dekoratif Arka Plan -->
+            <div class="absolute top-0 right-0 w-20 h-20 bg-primary-100/50 rounded-bl-full -mr-4 -mt-4"></div>
+
+            <div class="relative z-10">
+                <h4 class="text-base font-extrabold text-gray-900 dark:text-white mb-5 tracking-tight">
+                    Şirket Bilgileri
+                </h4>
+
+                <div class="space-y-4">
+                    <!-- Çalışan Sayısı -->
+                    <div class="flex items-center gap-3">
+                        <div
+                            class="w-10 h-10 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-primary-600 shadow-sm flex-shrink-0">
+                            <span class="material-symbols-outlined text-lg">groups</span>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-gray-400 uppercase font-bold tracking-[0.1em]">Çalışan</p>
+                            <p class="text-base font-black text-gray-900 dark:text-white leading-tight truncate">
+                                1.001-5.000                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Sektör -->
+                                        <div class="flex items-center gap-3">
+                        <div
+                            class="w-10 h-10 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-primary-600 shadow-sm flex-shrink-0">
+                            <span class="material-symbols-outlined text-lg">domain</span>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-gray-400 uppercase font-bold tracking-[0.1em]">Sektör</p>
+                            <p class="text-base font-black text-gray-900 dark:text-white leading-tight truncate">
+                                Otomotiv                            </p>
+                        </div>
+                    </div>
+                    
+                    <!-- Web Sitesi -->
+                                        <div class="flex items-center gap-3">
+                        <div
+                            class="w-10 h-10 rounded-full bg-white dark:bg-gray-800 flex items-center justify-center text-primary-600 shadow-sm flex-shrink-0">
+                            <span class="material-symbols-outlined text-lg">language</span>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-gray-400 uppercase font-bold tracking-[0.1em]">Web Sitesi</p>
+                            <a href="https://anadoluisuzu.com.tr" target="_blank" rel="noopener"
+                                class="text-primary-600 font-bold hover:underline text-sm break-all leading-tight">
+                                anadoluisuzu.com.tr                            </a>
+                        </div>
+                    </div>
+                    
+                    <!-- Sosyal Medya İkonları -->
+                                                            <div class="pt-4 mt-2 border-t border-primary-100/50 flex flex-wrap gap-2 justify-center">
+                                                                                                                        <a href="https://www.linkedin.com/company/anadolu-isuzu/?originalSubdomain=tr" target="_blank" rel="noopener"
+                            class="w-8 h-8 rounded-full bg-white/60 dark:bg-gray-800/60 flex items-center justify-center text-gray-400 hover:text-blue-700 hover:bg-white transition-all duration-300 shadow-sm text-sm">
+                            <i class="fab fa-linkedin-in"></i>
+                        </a>
+                                                                                                                                                <a href="https://x.com/AnadoluIsuzu" target="_blank" rel="noopener"
+                            class="w-8 h-8 rounded-full bg-white/60 dark:bg-gray-800/60 flex items-center justify-center text-gray-400 hover:text-sky-500 hover:bg-white transition-all duration-300 shadow-sm text-sm">
+                            <i class="fab fa-x-twitter"></i>
+                        </a>
+                                                                                                                                                <a href="https://www.facebook.com/AnadoluIsuzu/" target="_blank" rel="noopener"
+                            class="w-8 h-8 rounded-full bg-white/60 dark:bg-gray-800/60 flex items-center justify-center text-gray-400 hover:text-blue-600 hover:bg-white transition-all duration-300 shadow-sm text-sm">
+                            <i class="fab fa-facebook-f"></i>
+                        </a>
+                                                                                                                                                <a href="https://www.instagram.com/anadoluisuzu/" target="_blank" rel="noopener"
+                            class="w-8 h-8 rounded-full bg-white/60 dark:bg-gray-800/60 flex items-center justify-center text-gray-400 hover:text-pink-600 hover:bg-white transition-all duration-300 shadow-sm text-sm">
+                            <i class="fab fa-instagram"></i>
+                        </a>
+                                                                    </div>
+                                    </div>
+            </div>
+        </div>
+
+        <!-- ═════════════════════════════════════════════════
+             Adres Kartı
+        ═════════════════════════════════════════════════ -->
+                        <a href="https://www.google.com/maps/search/%C5%9Eekerp%C4%B1nar%2C+Otomotiv+Cd.+No%3A2%2C+41435+%C3%87AYIROVA%2F%C3%87ay%C4%B1rova%2FKocaeli" target="_blank" rel="noopener"
+            class="block bg-white dark:bg-surface-dark rounded-2xl shadow-soft border border-gray-100 dark:border-gray-800 p-5 hover:shadow-md hover:border-primary-200 transition-all duration-300 group">
+            <div class="flex items-start gap-3">
+                <div
+                    class="w-10 h-10 rounded-full bg-primary-50 dark:bg-primary-900/20 flex items-center justify-center text-primary-600 flex-shrink-0 group-hover:bg-primary-100 transition-colors">
+                    <span class="material-symbols-outlined text-lg">location_on</span>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-[10px] text-gray-400 uppercase font-bold tracking-[0.1em] mb-1">Konum</p>
+                    <p class="text-sm text-gray-700 dark:text-gray-300 leading-relaxed font-medium">
+                        Şekerpınar, Otomotiv Cd. No:2, 41435 ÇAYIROVA/Çayırova/Kocaeli                    </p>
+                    <span
+                        class="inline-flex items-center gap-1 mt-2 text-xs text-primary-600 font-semibold group-hover:gap-1.5 transition-all">
+                        Haritada Gör
+                        <span class="material-symbols-outlined text-sm">open_in_new</span>
+                    </span>
+                </div>
+            </div>
+        </a>
+        
+        <!-- ═════════════════════════════════════════════════
+             Benzer Şirketler (Placeholder)
+        ═════════════════════════════════════════════════ -->
+        <!-- <div
+            class="bg-white dark:bg-surface-dark rounded-2xl p-5 shadow-soft border border-gray-100 dark:border-gray-800">
+            <h4 class="text-xs font-bold text-gray-900 dark:text-white uppercase tracking-wider mb-4">
+                Benzer Şirketler
+            </h4>
+            <div class="space-y-3">
+                <div
+                    class="flex items-center gap-3 p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl transition cursor-pointer group">
+                    <div class="w-9 h-9 rounded-lg bg-gray-100 dark:bg-gray-700 flex-shrink-0"></div>
+                    <div class="flex-1 min-w-0">
+                        <div
+                            class="h-2.5 w-24 bg-gray-200 dark:bg-gray-600 rounded mb-1.5 group-hover:bg-gray-300 transition">
+                        </div>
+                        <div class="h-2 w-16 bg-gray-100 dark:bg-gray-700 rounded"></div>
+                    </div>
+                </div>
+            </div>
+        </div> -->
+
+    </div>
+</div>            </div>
+        </div>
+    </main>
+
+    <footer class="bg-gray-900 text-white py-4 md:py-6 border-t border-gray-800 relative overflow-hidden">
+    <div class="footer-glow"></div>
+    <div class="container mx-auto px-4 max-w-7xl relative z-10 flex flex-col md:flex-row items-center justify-between gap-4">
+        <a class="block w-28 md:w-36" href="https://talentpickup.co/">
+            <img src="https://youthsidecdn.doracdn.com/youthside/talent_pick_logo.png" alt="Youthside Logo" class="w-full h-auto">
+        </a>
+        <div class="text-sm text-gray-500 text-center md:text-right">
+            &copy; 2026 - Anadolu Isuzu
+        </div>
+    </div>
+</footer>    <!-- ═══ JS Modülleri (DIP: Init sırası app.js tarafından yönetilir) ═══ -->
+<!-- Neden combine_url: Alt dizinlerdeki sayfalarda (sirket-profili/) göreli yol bozulur -->
+<script src="https://talentpickup.co/js/sidebar.js"></script>
+<script src="https://talentpickup.co/js/cookie-consent.js"></script>
+<script src="https://talentpickup.co/js/scroll-handler.js"></script>
+<script src="https://talentpickup.co/js/app.js"></script>
+
+<!--
+      ╔════════════════════════════════════════════════════════════════════╗
+      ║  © 2026 — Ferhat Cengiz                                           ║
+      ║  Bu sayfa Youthside ATS projesinin ilk yapboz parçasıdır.         ║
+      ║  SOLID + DRY + Clean Architecture prensipleriyle geliştirildi.    ║
+      ╚════════════════════════════════════════════════════════════════════╝
+    -->
+<!-- ═══════════════════════════════════════════════════════════════════
+         BÖLÜM: JSON-LD Yapılandırılmış Veri (Schema.org)
+         Neden body sonunda?
+           1. Sayfa içeriğini bloklamaz (render-blocking değil)
+           2. Google bu etiketi body içinde de okur
+           3. SEO best practice: içerikten ayrı, bakımı kolay
+
+         Eklenen şemalar:
+           a. Organization → Şirket bilgileri (Google'ın "Knowledge Panel"ı)
+           b. BreadcrumbList → SERP'te ekmek kırıntısı (CTR +15%)
+           c. WebPage → Sayfa meta bilgisi
+    ═══════════════════════════════════════════════════════════════════ -->
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@graph": [
+        {
+            "@type": "Organization",
+            "@id": "https://youthside.co/anadolu-isuzu/ilanlar#organization",
+            "name": "Anadolu Isuzu",
+            "url": "https://anadoluisuzu.com.tr",
+            "logo": {
+                "@type": "ImageObject",
+                "url": "https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/logos/1772625902_ba86aace.png",
+                "width": 200,
+                "height": 200
+            },
+            "image": {
+                "@type": "ImageObject",
+                "url": "https://youthsidecdn.doracdn.com/youthside/companies/anadolu-isuzu/covers/1789988791_5e0ad48b.png",
+                "width": 1200,
+                "height": 630
+            },
+            "description": "Geleceği Birlikte Tasarlayalım! 🚀 Otomotiv sektörüne yön veren bir şirketin parçası olmaya hazır mısın? Anadolu Isuzu&#39;da her fikir değerli, her birey eşit. 🌟 Kim olduğunuzdan çok, neler yapabileceğinizi önemsiyoruz. Tüm çalışanlarımızın potansiyellerini en iyi şekilde ortaya koymaları için farklı yeteneklerin buluştuğu bir ortamda, adil ve kapsayıcı bir iş kültürü inşa etmek için birlikte çalışıyoruz. Biz Kimiz?Anadolu Isuzu olarak; üretim gücümüz, mühendislik yetkinliğimiz ve yenilikçi bakış açımızla ticari araç sektörünün öncü şirketlerinden biri olarak faaliyet gösteriyoruz.Kamyon, kamyonet, midibüs ve otobüs üretimindeki uzmanlığımızla; Çayırova Şekerpınar’daki modern üretim tesisimiz ve güçlü Ar-Ge altyapımızla otomotivin geleceğini tasarlıyoruz.Temelleri 1965 yılında atılan şirketimiz, bugün Anadolu Grubu, Isuzu Motors Limited ve Itochu ortaklığıyla global ölçekte faaliyet gösteren güçlü bir yapıya sahip.44 ülkede 37 distribütörlük ile uluslararası pazarda rekabet gücümüzü sürdürülebilir şekilde büyütmeye devam ediyoruz.Farklılıklarımızla Büyüyor, Eşitlikle Güçleniyoruz! Anadolu Isuzu’da her fikir önemli, her birey değerlidir. Sen de bu yolculukta yer almak için başvurunu hemen yap!",
+            "foundingDate": "Bilinmiyor",
+            "numberOfEmployees": {
+                "@type": "QuantitativeValue",
+                "minValue": 0,
+                "maxValue": 0
+            },
+            "address": {
+                "@type": "PostalAddress",
+                "streetAddress": "Şekerpınar, Otomotiv Cd. No:2, 41435 ÇAYIROVA/Çayırova/Kocaeli"
+            },
+            "sameAs": [
+                {
+                    "platform": "linkedin",
+                    "url": "https://www.linkedin.com/company/anadolu-isuzu/?originalSubdomain=tr"
+                },
+                {
+                    "platform": "twitter",
+                    "url": "https://x.com/AnadoluIsuzu"
+                },
+                {
+                    "platform": "facebook",
+                    "url": "https://www.facebook.com/AnadoluIsuzu/"
+                },
+                {
+                    "platform": "instagram",
+                    "url": "https://www.instagram.com/anadoluisuzu/"
+                }
+            ],
+            "industry": "Otomotiv"
+        },
+        {
+            "@type": "BreadcrumbList",
+            "@id": "https://youthside.co/anadolu-isuzu/ilanlar#breadcrumb",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": 1,
+                    "name": "Ana Sayfa",
+                    "item": "https://talentpickup.co"
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 2,
+                    "name": "Şirketler",
+                    "item": "https://talentpickup.co/sirketler"
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 3,
+                    "name": "Anadolu Isuzu",
+                    "item": "https://youthside.co/anadolu-isuzu/ilanlar"
+                }
+            ]
+        },
+        {
+            "@type": "WebPage",
+            "@id": "https://youthside.co/anadolu-isuzu/ilanlar#webpage",
+            "url": "https://youthside.co/anadolu-isuzu/ilanlar",
+            "name": "Anadolu Isuzu İş İlanları | Youthside",
+            "description": "Anadolu Isuzu açık pozisyonları, staj ve iş ilanları. Anadolu Isuzu kariyer fırsatlarını Youthside'da keşfet.",
+            "inLanguage": "tr-TR",
+            "isPartOf": {
+                "@type": "WebSite",
+                "name": "Youthside",
+                "url": "https://talentpickup.co"
+            },
+            "about": {
+                "@id": "https://youthside.co/anadolu-isuzu/ilanlar#organization"
+            },
+            "breadcrumb": {
+                "@id": "https://youthside.co/anadolu-isuzu/ilanlar#breadcrumb"
+            }
+        }
+    ]
+}</script>
+
+</body>
+
+</html>

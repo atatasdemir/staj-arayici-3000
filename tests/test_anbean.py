@@ -138,3 +138,123 @@ def test_adapter_key_fields():
         assert hasattr(c, "deadline")
         assert hasattr(c, "closed")
 
+
+# ------------------------------------------------------------- adapter
+
+
+from internhunt.sources.anbean import AnbeanAdapter, LISTING_URL  # noqa: E402
+from internhunt.sources.base import HttpClient  # noqa: E402
+
+import httpx  # noqa: E402
+
+OPEN_CARD_HTML = """
+<div class="joblistings-jobItem">
+  <div class="thumb" onclick="location.href='/ilan/test-staj-1/'"></div>
+  <h6 title="Test Stajyeri">Test Stajyeri</h6>
+  <p>Uretim hattinda staj aciklamasi</p>
+  <span>Son Basvuru</span><span>31.12.2027</span>
+  <button type="button">Basvur</button>
+</div>
+"""
+
+CLOSED_CARD_HTML = """
+<div class="joblistings-jobItem">
+  <div class="thumb" onclick="location.href='/ilan/kapali-staj/'"></div>
+  <h6 title="Kapali Staj">Kapali Staj</h6>
+  <p>Kapatilmis ilan</p>
+  <span>Son Basvuru</span><span>31.12.2020</span>
+  <button type="button">Basvurular Tamamlandi</button>
+</div>
+"""
+
+DETAIL_HTML = """
+<html><head>
+<meta property="og:title" content="Test Stajyeri - Anbean Kampus">
+<meta property="og:description" content="Staj aciklamasi detayi">
+<meta property="og:url" content="https://anbeankampus.co/ilan/test-staj-1/">
+</head><body></body></html>
+"""
+
+
+def _make_http(handler) -> HttpClient:
+    return HttpClient(
+        delay_min=0,
+        delay_max=0,
+        sleep=lambda _s: None,
+        transport=httpx.MockTransport(handler),
+        max_attempts=1,
+    )
+
+
+def test_adapter_walks_pages_until_no_new_cards():
+    """Page 1 alone hides the catalogue: walk ?page=N until nothing new appears."""
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested.append(url)
+        if url == LISTING_URL or url.startswith(f"{LISTING_URL}?page=2"):
+            # Same card on both pages -> page 2 adds nothing new -> stop.
+            return httpx.Response(200, text=OPEN_CARD_HTML)
+        if "/ilan/" in url:
+            return httpx.Response(200, text=DETAIL_HTML)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = AnbeanAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], [])
+
+    assert len(listings) == 1
+    assert listings[0].title == "Test Stajyeri"
+    assert LISTING_URL in requested, "page 1 must be fetched"
+    assert any("?page=2" in u for u in requested), "page 2 must be fetched"
+    assert not any("?page=3" in u for u in requested), "pagination must stop when no new cards"
+    assert any("raw card(s) parsed" in m for _, m in logs)
+
+
+def test_adapter_keeps_open_listings_when_keyword_misses():
+    """Dedicated staj page: a keyword miss must not hide the open listings."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == LISTING_URL or "?page=" in url:
+            if "?page=2" in url:
+                return httpx.Response(200, text="")  # no more pages
+            return httpx.Response(200, text=OPEN_CARD_HTML)
+        if "/ilan/" in url:
+            return httpx.Response(200, text=DETAIL_HTML)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = AnbeanAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["quantum computing"], [])
+
+    assert len(listings) == 1
+    assert any("keyword filter dropped all" in m for _, m in logs)
+
+
+def test_adapter_all_closed_returns_empty_with_clear_log():
+    """Every card closed is a real '0 open listings', logged as such (not a crash)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == LISTING_URL or "?page=" in url:
+            if "?page=2" in url:
+                return httpx.Response(200, text="")
+            return httpx.Response(200, text=CLOSED_CARD_HTML)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = AnbeanAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], [])
+
+    assert listings == []
+    assert any("closed or past their deadline" in m for _, m in logs)
+    assert any("raw card(s) parsed" in m for _, m in logs)
+
