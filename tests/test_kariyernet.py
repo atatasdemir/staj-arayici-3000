@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from internhunt.sources.base import HttpClient, SourceError
+from internhunt.sources.base import HttpClient, SourceError, has_internship_signal
 from internhunt.sources.kariyernet import (
     KariyerNetAdapter,
     extract_contacts,
@@ -115,6 +115,14 @@ def test_adapter_search_requires_keywords():
         raise SourceError("no keywords configured (config: keywords)")
 
 
+def _fixture_internship_urls() -> set[str]:
+    return {
+        card.url
+        for card in parse_search_cards(load(SEARCH_HTML))
+        if has_internship_signal(card.title, card.employment_type)
+    }
+
+
 def _make_adapter(handler) -> tuple[KariyerNetAdapter, list[str]]:
     logs: list[str] = []
     http = HttpClient(
@@ -145,8 +153,10 @@ def test_search_composes_url_merges_details_and_applies_city_filter():
     assert first_params["kw"] == "staj"
     # kariyer.net uses 'kw' (keyword) and 'ct' (city id) query params.
     assert search_requests[1].url.params.get_list("ct") == ["34"]
-    # The fixture has 53 cards
-    assert len(listings) == 53
+    # Only the internship cards among the fixture's 53 survive the filter.
+    expected = _fixture_internship_urls()
+    assert 0 < len(expected) < 53
+    assert {item.url for item in listings} == expected
 
     # Merge rules: detail wins for content, card wins for display fields.
     top = listings[0]
@@ -176,7 +186,7 @@ def test_search_without_cities_skips_the_refetch():
     adapter, _logs = _make_adapter(counting_handler)
     listings = adapter.search(["staj"], [])
     assert search_count == 1
-    assert len(listings) == 53
+    assert {item.url for item in listings} == _fixture_internship_urls()
 
 
 def test_detail_failure_falls_back_to_card_data():
@@ -188,7 +198,8 @@ def test_detail_failure_falls_back_to_card_data():
     adapter, logs = _make_adapter(handler)
     listings = adapter.search(["staj"], [])
 
-    assert len(listings) == 53  # degraded, but nothing is lost
+    # Degraded, but no internship is lost.
+    assert {item.url for item in listings} == _fixture_internship_urls()
     top = listings[0]
     assert top.title == "Satış Stajyeri"  # card title
     assert top.description == ""  # no snippet on kariyernet cards
@@ -231,3 +242,78 @@ def test_city_filter_unmatched_names_are_reported():
     # Should find İstanbul/istanbul but not Atlantis
     assert len(ids) >= 1
     assert "Atlantis" in unmatched
+
+
+# ------------------------------------------------------- internship filter
+
+FULL_TIME_TITLES = [
+    "Kıdemli MEP Takım Lideri",
+    "Procurement Specialist / Senior Specialist (Mining & Process Equipment)",
+    "Wind Turbine Technician",
+    "Fire Extinguishing System Engineer",
+    "Service Operator",
+    "International Sales Manager",
+    "Internal Audit Specialist",
+    "İnternet Satış Uzmanı",
+]
+INTERNSHIP_TITLES = [
+    "Stajyer Makine Mühendisi",
+    "STAJYER",
+    "Yaz Stajı",
+    "Sourcing Intern",
+    "Summer Internship Program",
+    "Working Student",
+    "Co-op Engineer",
+    "Aday Mühendis",
+    "Genç Yetenek Programı",
+    "Uzun Dönem Üniversite Öğrencisi",
+]
+
+
+@pytest.mark.parametrize("title", FULL_TIME_TITLES)
+def test_full_time_and_senior_titles_have_no_internship_signal(title):
+    assert not has_internship_signal(title, "İş Yerinde")
+
+
+@pytest.mark.parametrize("title", INTERNSHIP_TITLES)
+def test_internship_titles_have_internship_signal(title):
+    assert has_internship_signal(title, "")
+
+
+def test_employment_type_alone_can_carry_the_signal():
+    assert has_internship_signal("Makine Mühendisi", "Stajyer")
+
+
+def _search_page(titles: list[str]) -> str:
+    return "".join(
+        f'<div data-test="ad-card"><a data-test="ad-card-item" href="/is-ilani/job-{i}">'
+        f'<span data-test="ad-card-title">{title}</span></a></div>'
+        for i, title in enumerate(titles)
+    )
+
+
+def test_search_drops_full_time_cards_without_fetching_their_details():
+    titles = FULL_TIME_TITLES[:3] + ["Stajyer Makine Mühendisi", "Sourcing Intern"]
+    detail_paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/is-ilanlari":
+            return httpx.Response(200, text=_search_page(titles))
+        detail_paths.append(request.url.path)
+        return httpx.Response(200, text="<html></html>")
+
+    adapter, logs = _make_adapter(handler)
+    listings = adapter.search(["staj"], [])
+
+    assert [item.title for item in listings] == ["Stajyer Makine Mühendisi", "Sourcing Intern"]
+    assert detail_paths == ["/is-ilani/job-3", "/is-ilani/job-4"]
+    assert "5 raw card(s), 3 dropped as non-internship, 2 kept" in logs
+
+
+def test_search_with_only_full_time_cards_returns_empty():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=_search_page(FULL_TIME_TITLES[:3]))
+
+    adapter, logs = _make_adapter(handler)
+    assert adapter.search(["staj"], []) == []
+    assert "3 raw card(s), 3 dropped as non-internship, 0 kept" in logs

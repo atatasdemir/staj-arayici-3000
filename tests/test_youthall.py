@@ -212,13 +212,103 @@ def test_detail_failure_falls_back_to_card_data():
     assert any("detail fetch failed" in message for message in logs)
 
 
-def test_zero_results_for_every_keyword_fails_the_source():
+def test_valid_zero_results_returns_empty_with_warning():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=load(EMPTY_HTML), request=request)
 
+    adapter, logs = _make_adapter(handler)
+    assert adapter.search(["makine mühendisliği stajı"], []) == []
+    assert adapter.inconclusive
+    assert any("0 results for every keyword" in message for message in logs)
+
+
+def test_one_empty_keyword_does_not_hide_results_from_another():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/en/jobs/" not in str(request.url):
+            return httpx.Response(200, text=load(DETAIL_HTML), request=request)
+        name = SEARCH_HTML if request.url.params["query"] == "staj" else EMPTY_HTML
+        return httpx.Response(200, text=load(name), request=request)
+
     adapter, _logs = _make_adapter(handler)
-    with pytest.raises(SourceError, match="0 results"):
+    listings = adapter.search(["makine mühendisliği stajı", "staj"], [])
+    assert len(listings) == 7
+    assert not adapter.inconclusive
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<html><body>blocked or redesigned</body></html>",
+        '<div id="internshipsGrid"><div class="new-card-markup">Staj</div></div>',
+        '<div class="c-jobs-empty">grid is gone</div>',
+    ],
+    ids=["unrelated-page", "grid-without-cards-or-marker", "marker-without-grid"],
+)
+def test_missing_page_structure_fails_the_source(html):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=html, request=request)
+
+    adapter, _logs = _make_adapter(handler)
+    with pytest.raises(SourceError, match="page structure"):
         adapter.search(["staj"], [])
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_http_error_fails_the_source(status):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, request=request)
+
+    adapter, _logs = _make_adapter(handler)
+    with pytest.raises(SourceError, match=str(status)):
+        adapter.search(["staj"], [])
+
+
+def test_network_error_fails_the_source():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    adapter, _logs = _make_adapter(handler)
+    with pytest.raises(SourceError, match="ConnectError"):
+        adapter.search(["staj"], [])
+
+
+@pytest.mark.parametrize("html_name, expired", [(EMPTY_HTML, False), (SEARCH_HTML, True)])
+def test_expiry_is_skipped_only_for_an_all_empty_run(
+    tmp_path, monkeypatch, html_name, expired
+):
+    from dataclasses import replace
+
+    from internhunt import scrape
+    from internhunt.config import default_config
+    from internhunt.db import Database
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/en/jobs/" in str(request.url):
+            return httpx.Response(200, text=load(html_name), request=request)
+        return httpx.Response(200, text=load(DETAIL_HTML), request=request)
+
+    monkeypatch.setattr(
+        scrape,
+        "HttpClient",
+        lambda *_a: HttpClient(
+            0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler)
+        ),
+    )
+    db = Database(tmp_path / "expiry.db")
+    db.init()
+    old = "2020-01-01T00:00:00+00:00"
+    listing_id = db.insert_listing(
+        {"title": "Kaydedilmis ilan", "sources": ["youthall"], "status": "saved",
+         "url": "https://www.youthall.com/tr/eski/", "first_seen": old, "last_seen": old}
+    )
+
+    run = scrape.run_scrape(
+        replace(default_config(), db_path=db.db_path, keywords=["staj"], cities=[]),
+        sources=["youthall"],
+    )
+
+    assert run["status"] == "success"
+    assert db.get_listing(listing_id)["status"] == ("expired" if expired else "saved")
 
 
 def test_search_without_keywords_fails_fast():

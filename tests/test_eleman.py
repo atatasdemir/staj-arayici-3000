@@ -296,3 +296,20 @@ def test_adapter_all_filtered_returns_empty_with_warning():
     listings = adapter.search(["stajyer muhendis"], ["İstanbul", "Kocaeli"])
     assert listings == []
     assert any("0 listings after filtering" in m for _, m in logs)
+
+
+# ------------------------------- "intern" is a whole word, not a substring
+
+
+@pytest.mark.parametrize("title", ["International Sales Manager", "Internal Audit Specialist"])
+def test_intern_substring_is_not_an_internship_signal(title):
+    from internhunt.sources.eleman import has_internship_signal
+
+    assert not has_internship_signal(title)
+
+
+@pytest.mark.parametrize("title", ["Intern", "Internship"])
+def test_intern_word_is_an_internship_signal(title):
+    from internhunt.sources.eleman import has_internship_signal
+
+    assert has_internship_signal(title)

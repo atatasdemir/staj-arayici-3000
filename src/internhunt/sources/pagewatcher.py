@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urlparse
 
+from bs4 import BeautifulSoup
+
 from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
 
 # ---------------------------------------------------------------------------
@@ -42,10 +44,31 @@ def _clean_text(raw: str) -> str:
     return re.sub(r"<[^>]+>", "", unescape(raw)).strip()
 
 
+# Never visible to a reader, and often different on every request (CSRF tokens,
+# Nuxt/Next.js hydration JSON, ...), so they must not reach the hash or the diff.
+_NON_CONTENT_TAGS = ("script", "style", "noscript", "template", "svg")
+
+# Prefix of stored hashes. Bump it whenever text extraction changes: state from
+# an older version is then re-baselined silently instead of reported as a change.
+_HASH_VERSION = "v2:"
+
+
+def _strip_non_content(html: str) -> str:
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup.find_all(_NON_CONTENT_TAGS):
+        tag.decompose()
+    return str(soup)
+
+
 def _page_hash(text: str) -> str:
-    """Deterministic SHA-256 hash of normalized page text."""
-    normalized = _norm(text).encode("utf-8")
-    return hashlib.sha256(normalized).hexdigest()
+    """SHA-256 of the normalized page text, independent of line order.
+
+    Lines are sorted because some sites (TUSAS) shuffle their cards on every
+    request; `_compute_diff` is order-insensitive for the same reason.
+    """
+    lines = (" ".join(line.split()) for line in _norm(text).splitlines())
+    normalized = "\n".join(sorted(line for line in lines if line))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -105,12 +128,13 @@ class PageWatcherAdapter(SourceAdapter):
             self.log(f"watch {name} fetch failed: {exc}", "warning")
             raise
 
+        html = _strip_non_content(html)
+
         # Extract text
         if css_selector:
             # Simple CSS selector extraction: get the innerHTML of the first
-            # matching element.  We use a very naive regex-based approach
-            # because BeautifulSoup is not a dependency; the selector should
-            # target a single element.
+            # matching element.  This is a very naive regex-based approach
+            # and the selector should target a single element.
             sel_re = re.compile(
                 rf'<[^>]*{re.escape(css_selector.split()[0])}[^>]*>([\s\S]*?)</[^>]+>',
                 re.S,
@@ -133,12 +157,16 @@ class PageWatcherAdapter(SourceAdapter):
             self.log(f"watch {name}: no extractable text", "warning")
             return None
 
-        current_hash = _page_hash(text)
+        current_hash = _HASH_VERSION + _page_hash(text)
 
         # Look up last stored hash in DB
         stored = self.db.get_pagewatcher_state(url)
         if stored:
             last_hash, last_text = stored
+            if not last_hash.startswith(_HASH_VERSION):
+                self.db.upsert_pagewatcher_state(url, current_hash, text)
+                self.log(f"watch {name}: text extraction changed, baseline reset", "info")
+                return None
             if current_hash == last_hash:
                 # No change
                 return None

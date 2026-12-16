@@ -5,7 +5,7 @@
 keywords:
   - makine mühendisliği stajı
   - mechanical engineering intern
-  - staj
+  - stajyer mühendis
   - otomotiv staj
   - üretim mühendisliği staj
   - tasarım mühendisliği staj
@@ -78,6 +78,20 @@ watchers:
     url: https://kariyer.roketsan.com.tr/
   - name: Baykar
     url: https://kariyer.baykartech.com/tr/staj/
+  - name: Tüpraş
+    url: https://www.tupras.com.tr/tr/nextremers
+  - name: Brisa
+    url: https://www.brisa.com.tr/brisali-olmak/is-firsatlari/staj-ilanlarimiz/
+  - name: Kordsa
+    url: https://kordsa.com/tr/kariyer
+  - name: Otokar
+    url: https://www.otokar.com.tr/insan-kaynaklari-kariyer/aramiza-katilin
+  - name: FNSS
+    url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
+  - name: TürkTraktör
+    url: https://www.turktraktor.com.tr/insan-ve-kultur/test-drive
+  - name: Karsan
+    url: https://www.karsan.com/tr/kurumsal/kariyer/staj-ve-is-basvurusu
     
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:

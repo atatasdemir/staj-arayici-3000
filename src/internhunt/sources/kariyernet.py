@@ -31,7 +31,13 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
+from internhunt.sources.base import (
+    HttpClient,
+    Listing,
+    SourceAdapter,
+    SourceError,
+    has_internship_signal,
+)
 
 BASE_URL = "https://www.kariyer.net"
 SEARCH_URL = f"{BASE_URL}/is-ilanlari"
@@ -395,8 +401,26 @@ class KariyerNetAdapter(SourceAdapter):
             )
 
         listings: list[Listing] = []
+        dropped = 0
         for card in cards.values():
-            listings.append(self._detail_listing(card))
+            # Judge by the card first, so full-time roles cost no detail request.
+            # A card with no parsed title is judged after its detail is loaded.
+            if card.title and not has_internship_signal(card.title, card.employment_type):
+                dropped += 1
+                continue
+            listing = self._detail_listing(card)
+            if not card.title and not has_internship_signal(
+                listing.title, listing.employment_type
+            ):
+                dropped += 1
+                continue
+            listings.append(listing)
+
+        self.log(
+            f"{len(cards)} raw card(s), {dropped} dropped as non-internship, "
+            f"{len(listings)} kept",
+            "info" if listings else "warning",
+        )
         return listings
 
     def _detail_listing(self, card: Card) -> Listing:

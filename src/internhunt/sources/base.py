@@ -13,7 +13,9 @@ lives in its own module under `sources/`. Shared behaviour lives here:
 from __future__ import annotations
 
 import random
+import re
 import time
+import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable
@@ -48,6 +50,45 @@ def keyword_hit(needles: list[str], text: str) -> bool:
         return True
     hay = (text or "").casefold()
     return any(needle in hay for needle in needles)
+
+
+# Regex for each internship signal, matched against folded text (see _fold).
+# All are anchored at a word start; "intern" must also end as a word, so
+# "International", "Internal" and "Internet" do not count.
+_SIGNAL_PATTERNS: dict[str, str] = {
+    "staj": r"staj\w*",  # also stajyer, staji, stajlari, ...
+    "intern": r"intern(?:s|ships?)?\b",
+    "working student": r"working student",
+    "co-op": r"co[- ]op\b",
+    "long-term": r"long-term\b",
+    "aday mühendis": r"aday muhendis\w*",
+    "yetenek programı": r"yetenek programi\w*",
+    "uzun dönem": r"uzun donem",
+}
+
+INTERNSHIP_SIGNALS: tuple[str, ...] = (
+    "staj",
+    "intern",
+    "working student",
+    "co-op",
+    "aday mühendis",
+    "yetenek programı",
+    "uzun dönem",
+)
+
+
+def _fold(value: str) -> str:
+    folded = unicodedata.normalize("NFKD", value or "")
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return " ".join(stripped.casefold().replace("\u0131", "i").split())
+
+
+def has_internship_signal(
+    *texts: str, signals: tuple[str, ...] = INTERNSHIP_SIGNALS
+) -> bool:
+    """True when any of the texts contains one of `signals` as a word."""
+    pattern = r"\b(?:" + "|".join(_SIGNAL_PATTERNS[s] for s in signals) + ")"
+    return any(re.search(pattern, _fold(text)) for text in texts)
 
 
 @dataclass(slots=True)
@@ -151,6 +192,9 @@ class SourceAdapter(ABC):
     """One module per source; a new source must only mean a new adapter."""
 
     id: str = ""
+    # An adapter sets this to True during search() when its result cannot be
+    # used as evidence that previously seen listings are gone (no expiry).
+    inconclusive: bool = False
 
     def __init__(
         self,

@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urlencode, urljoin
 
+from internhunt.sources import base
 from internhunt.sources.base import Listing, SourceAdapter, SourceError
 
 BASE_URL = "https://www.eleman.net"
@@ -98,7 +99,6 @@ def _norm(value: str) -> str:
 # full-time job (cleaning, security, waiter, ...) must never pass this.
 INTERN_SIGNALS: tuple[str, ...] = (
     "staj",
-    "stajyer",
     "intern",
     "aday mühendis",
     "long-term",
@@ -107,11 +107,8 @@ INTERN_SIGNALS: tuple[str, ...] = (
 
 
 def has_internship_signal(*texts: str) -> bool:
-    """True when any text carries an internship signal (both sides NFKD-folded)."""
-    hay = _norm(" ".join(t for t in texts if t))
-    if not hay:
-        return False
-    return any(_norm(signal) in hay for signal in INTERN_SIGNALS)
+    """True when any text carries one of eleman's internship signals."""
+    return base.has_internship_signal(*texts, signals=INTERN_SIGNALS)
 
 
 _TURKEY_LABELS = {"tr", "turkiye", "turkey"}

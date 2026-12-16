@@ -12,7 +12,7 @@ import os
 import pytest
 
 from internhunt.db import Database
-from internhunt.sources.pagewatcher import _page_hash, _clean_text, _norm
+from internhunt.sources.pagewatcher import PageWatcherAdapter, _page_hash, _clean_text, _norm
 
 
 # ------------------------------------------------------------- hash tests
@@ -111,3 +111,79 @@ def test_watch_one_content_change():
 def test_norm_simple():
     """Basic normalization lowercases and removes extra spaces."""
     assert _norm("  Hello World  ") == "hello world"
+
+
+# ------------------------------------- non-content tags and hash versioning
+
+WATCH_URL = "https://careers.example.com/"
+
+
+def _page(token="aaa", payload="1", body="Staj basvurulari kapali"):
+    return f"""<html><head><style>.a{{order:{payload}}}</style></head><body>
+      <h1>Kariyer</h1><p>{body}</p>
+      <script>window.livewireScriptConfig = {{"csrf":"{token}"}};</script>
+      <script id="__NEXT_DATA__" type="application/json">{{"buildId":"{payload}"}}</script>
+      <noscript>nonce {token}</noscript>
+      <template><p>hydrate {payload}</p></template>
+      <svg><text>icon-{token}</text></svg>
+    </body></html>"""
+
+
+def _watch(db, html):
+    class FakeHttp:
+        def get(self, url):
+            return type("Response", (), {"text": html})()
+
+    adapter = PageWatcherAdapter(FakeHttp(), db=db)
+    return adapter.watch_one("Example", WATCH_URL, None)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [_page(token="zzz"), _page(payload="999"), _page(token="zzz", payload="999")],
+    ids=["csrf-token", "inline-payload", "both"],
+)
+def test_script_changes_do_not_change_hash_or_create_listing(db, changed):
+    assert _watch(db, _page()) is None
+    baseline = db.get_pagewatcher_state(WATCH_URL)
+
+    assert _watch(db, changed) is None
+    assert db.get_pagewatcher_state(WATCH_URL) == baseline
+
+
+def test_non_content_tags_are_absent_from_stored_text(db):
+    _watch(db, _page(token="secret-token"))
+    _, text = db.get_pagewatcher_state(WATCH_URL)
+    assert "Staj basvurulari kapali" in text
+    for leaked in ("secret-token", "livewire", "buildId", "hydrate", "order:"):
+        assert leaked not in text
+
+
+def test_visible_text_change_still_creates_listing(db):
+    assert _watch(db, _page()) is None
+    listing = _watch(db, _page(body="Staj basvurulari acildi"))
+    assert listing is not None
+    assert listing.kind == "page_change"
+    assert "acildi" in listing.description
+
+
+def test_state_from_old_extraction_is_rebaselined_silently(db):
+    old_text = "Kariyer window.livewireScriptConfig = {}"
+    db.upsert_pagewatcher_state(WATCH_URL, _page_hash(old_text), old_text)
+
+    assert _watch(db, _page()) is None
+    stored_hash, text = db.get_pagewatcher_state(WATCH_URL)
+    assert stored_hash.startswith("v2:")
+    assert "livewire" not in text
+
+    assert _watch(db, _page(body="Staj basvurulari acildi")) is not None
+
+
+def test_server_side_shuffling_does_not_create_listing(db):
+    cards = ["<div>Aviyonik staji</div>", "<div>Yapisal analiz staji</div>", "<div>Uretim staji</div>"]
+    page = lambda items: "<body>\n" + "\n".join(items) + "\n</body>"
+
+    assert _watch(db, page(cards)) is None
+    assert _watch(db, page(cards[::-1])) is None
+    assert _watch(db, page(cards[1:] + cards[:1])) is None
+    assert _watch(db, page(cards + ["<div>Aerodinamik staji</div>"])) is not None

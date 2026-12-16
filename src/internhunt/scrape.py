@@ -231,6 +231,7 @@ def run_scrape(
 
     successful: set[str] = set()
     failed: set[str] = set()
+    inconclusive: set[str] = set()
     seen_ids: set[int] = set()
     attempted = 0
 
@@ -267,6 +268,8 @@ def run_scrape(
                 **extra_kwargs,
             )
             listings = adapter.search(cfg.keywords, cfg.cities)
+            if getattr(adapter, "inconclusive", False):
+                inconclusive.add(source_id)
             for item in listings:
                 seen_ids.add(upsert_listing(db, item, source_id))
         except Exception as exc:  # isolation: one bad source never kills the run
@@ -298,7 +301,7 @@ def run_scrape(
     elif attempted == 0:
         log("no source had an adapter; nothing ran", "error")
 
-    expired_count = expire_missing(db, seen_ids, successful, started_at)
+    expired_count = expire_missing(db, seen_ids, successful - inconclusive, started_at)
     if expired_count:
         log(
             f"{expired_count} listing(s) no longer found -> marked expired",

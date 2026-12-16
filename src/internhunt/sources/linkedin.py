@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urlsplit, urlunsplit
 
+from internhunt.sources import base
 from internhunt.sources.base import Listing, SourceAdapter, SourceError
 
 BASE_URL = "https://www.linkedin.com"
@@ -464,7 +465,6 @@ _FOREIGN_COUNTRY_LABELS = {
 # Signals required in the TITLE of every kept listing.
 TITLE_INTERNSHIP_SIGNALS: tuple[str, ...] = (
     "staj",
-    "stajyer",
     "intern",
     "working student",
     "co-op",
@@ -482,11 +482,8 @@ def _norm(value: str) -> str:
 
 
 def has_internship_signal(*texts: str) -> bool:
-    """True when any text carries an internship signal (both sides NFKD-folded)."""
-    hay = _norm(" ".join(t for t in texts if t))
-    if not hay:
-        return False
-    return any(_norm(signal) in hay for signal in TITLE_INTERNSHIP_SIGNALS)
+    """True when any text carries one of LinkedIn's internship signals."""
+    return base.has_internship_signal(*texts, signals=TITLE_INTERNSHIP_SIGNALS)
 
 
 def build_location_param(location: str) -> str:

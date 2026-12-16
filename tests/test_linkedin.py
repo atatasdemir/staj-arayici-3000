@@ -472,3 +472,20 @@ def test_ui_import_url_form_returns_partial(client, monkeypatch):
     assert resp.status_code == 200
     assert "Ilan eklendi" in resp.text or "birlestirildi" in resp.text
     assert "/listings/" in resp.text
+
+
+# ------------------------------- "intern" is a whole word, not a substring
+
+
+@pytest.mark.parametrize("title", ["International Sales Manager", "Internal Audit Specialist"])
+def test_intern_substring_is_not_an_internship_signal(title):
+    from internhunt.sources.linkedin import has_internship_signal
+
+    assert not has_internship_signal(title)
+
+
+@pytest.mark.parametrize("title", ["Intern", "Internship"])
+def test_intern_word_is_an_internship_signal(title):
+    from internhunt.sources.linkedin import has_internship_signal
+
+    assert has_internship_signal(title)

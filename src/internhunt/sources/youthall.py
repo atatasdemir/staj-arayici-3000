@@ -37,6 +37,8 @@ SEARCH_URL = f"{BASE_URL}/en/jobs/"
 JOB_TYPES: tuple[str, ...] = ("internship", "mt_internship")
 
 # --- search page -------------------------------------------------------------
+# Rendered next to an empty #internshipsGrid when a search genuinely has no hits.
+EMPTY_STATE_RE = re.compile(r'class="c-jobs-empty[ "]')
 GRID_RE = re.compile(
     r'id="internshipsGrid"(.*?)(?:<div class="c-jobs-section-head">|$)', re.S
 )
@@ -360,16 +362,26 @@ class YouthallAdapter(SourceAdapter):
                         html = self._search_page(keyword, city_params)
 
             found = parse_search_cards(html)
+            if not found and not (GRID_RE.search(html) and EMPTY_STATE_RE.search(html)):
+                raise SourceError(
+                    f"{keyword}: no result cards and no empty-state marker - "
+                    "page structure changed or the response was blocked"
+                )
             fresh = sum(1 for card in found if card.url not in cards)
             for card in found:
                 cards.setdefault(card.url, card)
             self.log(f"query {keyword!r}: {len(found)} card(s), {fresh} new", "info")
 
         if not cards:
-            raise SourceError(
-                "0 results for every keyword - page structure changed, "
-                "site blocked us, or keywords/cities are too narrow"
+            # A real "no results" page for every keyword. Not a failure, but not
+            # proof that stored listings were taken down either.
+            self.inconclusive = True
+            self.log(
+                "0 results for every keyword (valid empty-state pages) - keywords/cities "
+                "may be too narrow; existing listings will not be expired",
+                "warning",
             )
+            return []
 
         listings: list[Listing] = []
         for card in cards.values():
