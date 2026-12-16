@@ -1,38 +1,70 @@
 <!doctype html>
-<html lang="tr" data-theme="light">
+<html lang="tr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>{% block title %}InternHunt{% endblock %}</title>
+  <script>
+    // Runs before the stylesheets and first paint, so there is no white flash.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("internhunt-theme"); } catch (e) {}
+      if (saved !== "light" && saved !== "dark") {
+        saved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", saved);
+    })();
+  </script>
   <link rel="stylesheet" href="/static/pico.min.css" />
   <link rel="stylesheet" href="/static/app.css" />
   <script src="/static/htmx.min.js" defer></script>
   <link rel="manifest" href="/manifest.webmanifest" />
 </head>
 <body>
-  <header class="container">
-    <nav>
-      <ul>
-        <li><strong><a href="/listings" class="brand">🔎 InternHunt</a></strong></li>
-      </ul>
-      <ul>
-        <li><a href="/listings" {% if request.url.path.startswith('/listings') %}aria-current="page"{% endif %}>İlanlar</a></li>
-        <li><a href="/scrape" {% if request.url.path.startswith('/scrape') %}aria-current="page"{% endif %}>Tarama</a></li>
-        <li><a href="/settings" {% if request.url.path.startswith('/settings') %}aria-current="page"{% endif %}>Ayarlar</a></li>
-      </ul>
-    </nav>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="/listings" class="brand">InternHunt</a>
+      <nav aria-label="Ana menü">
+        {% for href, label in [('/listings', 'İlanlar'), ('/scrape', 'Tarama'), ('/settings', 'Ayarlar')] %}
+        <a href="{{ href }}" {% if request.url.path.startswith(href) %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <button type="button" id="theme-toggle" class="theme-toggle"
+              aria-label="Açık/koyu temayı değiştir" title="Açık/koyu temayı değiştir">
+        <span class="theme-icon-dark" aria-hidden="true">☾</span>
+        <span class="theme-icon-light" aria-hidden="true">☀</span>
+      </button>
+    </div>
   </header>
 
   <main class="container">
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="container">
-    <small>InternHunt — kişisel staj takip aracı.</small>
+  <footer class="container site-footer">
+    <small>InternHunt - kişisel staj takip aracı.</small>
   </footer>
 
   <script>
-    // Single tiny helper: copy-to-clipboard buttons (no JS build step).
+    // Theme toggle. Only an explicit click is persisted; until then we follow the OS.
+    (function () {
+      var root = document.documentElement;
+      document.getElementById("theme-toggle").addEventListener("click", function () {
+        var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem("internhunt-theme", next); } catch (e) {}
+      });
+      var media = window.matchMedia("(prefers-color-scheme: dark)");
+      if (media.addEventListener) {
+        media.addEventListener("change", function (event) {
+          var saved = null;
+          try { saved = localStorage.getItem("internhunt-theme"); } catch (e) {}
+          if (!saved) root.setAttribute("data-theme", event.matches ? "dark" : "light");
+        });
+      }
+    })();
+
+    // Copy-to-clipboard buttons (no JS build step).
     document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-copy]");
       if (!button) return;
@@ -44,27 +76,6 @@
         button.textContent = "Kopyalanamadı";
       }
       window.setTimeout(() => { button.textContent = original; }, 1500);
-    });
-
-    // Dismiss reminders banner
-    document.addEventListener("click", async (event) => {
-      const button = event.target.closest("#dismiss-reminders");
-      if (!button) return;
-      try {
-        const response = await fetch("/api/config/reminders/dismiss", {
-          method: "POST",
-          headers: { "X-Requested-With": "XMLHttpRequest" }
-        });
-        if (response.ok) {
-          // Remove the banner from the DOM
-          const banner = button.closest("[class*='bg-info']");
-          if (banner) banner.remove();
-        }
-      } catch (err) {
-        // Fallback: just hide the banner by setting display none
-        const banner = button.closest("[class*='bg-info']");
-        if (banner) banner.style.display = "none";
-      }
     });
 
     // Register service worker for API caching (if supported)

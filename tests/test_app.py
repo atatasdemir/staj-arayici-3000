@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+
+import pytest
 
 from internhunt.config import default_config
 from internhunt.app import create_app
+from internhunt.formatting import format_description
 
 
 # ----------------------------------------------------------------- UI pages
@@ -213,7 +217,7 @@ def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
 
     def fake_spawn(run_id: int, triggered_by: str = "manual") -> int:
         spawned.append((run_id, triggered_by))
-        return 4242
+        return os.getpid()
 
     monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", fake_spawn)
 
@@ -227,7 +231,7 @@ def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
 
         run = scrape_client.get(f"/api/scrape/runs/{run_id}").json()
         assert run["status"] == "running"
-        assert any("pid 4242" in log["message"] for log in run["logs"])
+        assert any(f"pid {os.getpid()}" in log["message"] for log in run["logs"])
 
         # A second start while one is running -> 409 with the active run id.
         again = scrape_client.post("/api/scrape")
@@ -245,7 +249,7 @@ def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
     cfg = replace(config, sources={"youthall": True})
     monkeypatch.setattr(
         "internhunt.scrape.spawn_scrape_process",
-        lambda run_id, triggered_by="manual": 777,
+        lambda run_id, triggered_by="manual": os.getpid(),
     )
 
     with TestClient(create_app(cfg)) as scrape_client:
@@ -256,7 +260,7 @@ def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
         assert 'id="scrape-panel"' in response.text
         assert 'hx-trigger="every 3s"' in response.text  # polling while running
         assert "badge-run-running" in response.text
-        assert "pid 777" in response.text
+        assert f"pid {os.getpid()}" in response.text
 
         # The refresh endpoint serves the same live panel.
         refresh = scrape_client.get("/scrape/refresh")
@@ -393,3 +397,111 @@ def test_htmx_clear_logs_returns_panel(client):
     assert "Henüz çalışma yok" in response.text  # runs cleared
     remaining = db.list_scrape_runs()
     assert len(remaining) == 0
+
+# ------------------------------------------- description rendering and layout
+
+
+def _set_listing_text(client, **fields):
+    assignments = ", ".join(f"{name} = ?" for name in fields)
+    with client.app.state.db.connection() as conn:
+        conn.execute(
+            f"UPDATE listings SET {assignments} WHERE id = 1", tuple(fields.values())
+        )
+
+
+def test_description_br_renders_as_markup_and_script_stays_escaped(client):
+    _set_listing_text(
+        client,
+        description="Birinci<br>ikinci<br/>ucuncu<br />dorduncu\n\nYeni paragraf\n<script>alert(1)</script>",
+    )
+    text = client.get("/listings/1").text
+    assert "<p>Birinci<br>ikinci<br>ucuncu<br>dorduncu</p>" in text
+    assert "<p>Yeni paragraf<br>&lt;script&gt;alert(1)&lt;/script&gt;</p>" in text
+    assert "&lt;br" not in text
+    assert "<script>alert(1)</script>" not in text
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "&lt;script&gt;alert(1)&lt;/script&gt;",
+        "&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;",
+        "&#60;img src=x onerror=alert(1)&#62;",
+    ],
+)
+def test_format_description_escapes_entity_encoded_html(raw):
+    rendered = str(format_description(raw))
+    assert "<script" not in rendered
+    assert "<img" not in rendered
+    assert "&lt;" in rendered
+
+
+def test_format_description_entities_bullets_and_headings():
+    rendered = str(
+        format_description("Ar-Ge &amp; Üretim\n**Gereksinimler**\n• bir\n- iki\n\n* üç\n-5 derece")
+    )
+    assert "<p>Ar-Ge &amp; Üretim</p>" in rendered
+    assert "&amp;amp;" not in rendered
+    assert "<h3>Gereksinimler</h3>" in rendered
+    assert "<ul><li>bir</li><li>iki</li><li>üç</li></ul>" in rendered
+    assert "<p>-5 derece</p>" in rendered
+
+
+def test_format_description_links_urls():
+    rendered = str(format_description("Bkz. (https://example.com/a?x=1&amp;y=2). Son"))
+    assert (
+        '(<a href="https://example.com/a?x=1&amp;y=2" target="_blank" rel="noopener">'
+        "https://example.com/a?x=1&amp;y=2</a>). Son"
+    ) in rendered
+
+
+def test_format_description_url_cannot_break_out_of_href():
+    rendered = str(format_description('https://example.com/"onmouseover="alert(1)'))
+    assert 'href="https://example.com/"' in rendered
+    assert '"onmouseover="' not in rendered
+    assert "<a" not in str(format_description("javascript:alert(1)"))
+
+
+def test_title_entities_are_unescaped_but_still_escaped_for_html(client):
+    _set_listing_text(client, title="Johnson &amp; Johnson &lt;b&gt;Intern&lt;/b&gt;")
+    for path in ("/listings", "/listings/1"):
+        text = client.get(path).text
+        assert "Johnson &amp; Johnson &lt;b&gt;Intern&lt;/b&gt;" in text
+        assert "&amp;amp;" not in text
+        assert "<b>Intern</b>" not in text
+
+
+def test_detail_page_has_distinct_sections(client):
+    text = client.get("/listings/1").text
+    ids = ["detail-title", "meta-title", "notes-title", "description-title"]
+    positions = [text.index(f'id="{i}"') for i in ids]
+    assert positions == sorted(positions)
+
+
+@pytest.mark.parametrize("path", ["/listings", "/listings/1", "/scrape", "/settings"])
+def test_reminder_banner_is_gone(config, path):
+    from fastapi.testclient import TestClient
+
+    cfg = replace(
+        config,
+        reminders=[{"name": "İŞKUR Gençlik Programı", "url": "https://www.iskur.gov.tr"}],
+    )
+    with TestClient(create_app(cfg)) as c:
+        response = c.get(path)
+    assert response.status_code == 200
+    assert "İŞKUR Gençlik Programı" not in response.text
+    assert "iskur.gov.tr" not in response.text
+    assert "dismiss-reminders" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/listings", "/listings/1", "/scrape", "/settings"])
+def test_layout_renders_header_and_dark_mode_toggle(client, path):
+    text = client.get(path).text
+    head = text.split("</head>")[0]
+    assert 'class="topbar"' in text
+    assert 'id="theme-toggle"' in text
+    assert 'localStorage.getItem("internhunt-theme")' in head
+    assert 'localStorage.setItem("internhunt-theme"' in text
+    assert "prefers-color-scheme: dark" in head
+    # The theme must be applied before any stylesheet so there is no flash.
+    assert head.index("data-theme") < head.index('rel="stylesheet"')

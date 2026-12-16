@@ -1,66 +1,76 @@
-<div id="scrape-panel"
+{% macro source_table(rows) %}
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
+    </thead>
+    <tbody>
+      {% for s in rows %}
+      <tr>
+        <td>{{ source_labels.get(s.source, s.source) }}</td>
+        <td>{{ s.status }}</td>
+        <td>{{ s.listings_found }}</td>
+        <td class="error">{{ s.error }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+{% macro log_list(logs) %}
+<ul class="logs">
+  {% for log in logs %}
+  <li class="log-{{ log.level }}">
+    <span class="log-level">[{{ log.level }}]</span>
+    {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
+    {{ log.message }}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+<div id="scrape-panel" class="stack"
   {% if running %}hx-get="/scrape/refresh" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
-  <article>
-    <header><strong>Son başarılı tarama</strong></header>
-    <p>{{ last_success or "Henüz başarılı tarama yok." }}</p>
+  <section class="panel" aria-labelledby="run-title">
+    <div class="panel-head">
+      <h2 id="run-title" class="panel-title">Tarama durumu</h2>
+      <button type="button" class="button-compact"
+        hx-post="/scrape" hx-target="#scrape-panel" hx-swap="outerHTML"
+        {% if running %}disabled{% endif %}>Şimdi tara</button>
+    </div>
+    <dl class="meta-bar">
+      <div>
+        <dt>Son başarılı tarama</dt>
+        <dd>{{ last_success or "Henüz başarılı tarama yok." }}</dd>
+      </div>
+    </dl>
     {% if message %}<p class="error">{{ message }}</p>{% endif %}
-    <button type="button"
-      hx-post="/scrape" hx-target="#scrape-panel" hx-swap="outerHTML"
-      {% if running %}disabled{% endif %}>Şimdi tara</button>
-    <p class="meta">
-      Tarama, web sunucusundan <strong>ayrı bir süreç</strong> olarak çalışır
-      (<code>python -m internhunt scrape</code>) — Playwright asla web sunucusunun
-      içinde çalışmaz. İlerleme ve günlükler SQLite'a yazılır; çalışan bir tarama
-      varken bu panel 3 saniyede bir kendini yeniler.
-    </p>
     {% if running %}
     <p>
       <span class="badge badge-run-running">çalışıyor</span>
       Çalışma #{{ running.id }} · {{ running.started_at[:16] | replace('T', ' ') }}
       başladı ({{ running.triggered_by }})
     </p>
-    {% if running.sources %}
-    <table>
-      <thead>
-        <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
-      </thead>
-      <tbody>
-        {% for s in running.sources %}
-        <tr>
-          <td>{{ source_labels.get(s.source, s.source) }}</td>
-          <td>{{ s.status }}</td>
-          <td>{{ s.listings_found }}</td>
-          <td class="error">{{ s.error }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+    {% if running.sources %}{{ source_table(running.sources) }}{% endif %}
+    {% if running.logs %}{{ log_list(running.logs[-5:]) }}{% endif %}
     {% endif %}
-    {% if running.logs %}
-    <ul class="logs">
-      {% for log in running.logs[-5:] %}
-      <li class="log-{{ log.level }}">
-        <span class="log-level">[{{ log.level }}]</span>
-        {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
-        {{ log.message }}
-      </li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% endif %}
-  </article>
+    <p class="meta">
+      Tarama, web sunucusundan ayrı bir süreç olarak çalışır
+      (<code>python -m internhunt scrape</code>). Çalışan bir tarama varken bu bölüm
+      3 saniyede bir kendini yeniler.
+    </p>
+  </section>
 
-  <article>
-    <header>
-      <strong>Çalışma geçmişi</strong>
+  <section class="panel" aria-labelledby="history-title">
+    <div class="panel-head">
+      <h2 id="history-title" class="panel-title">Çalışma geçmişi ve günlükler</h2>
       {% if runs %}
-      <button type="button" class="secondary"
+      <button type="button" class="button-compact secondary outline"
         hx-post="/scrape/logs/clear" hx-target="#scrape-panel" hx-swap="outerHTML"
         hx-confirm="Tüm çalışma geçmişi silinsin mi? Çalışan taramalar korunur.">
         Geçmişi temizle
       </button>
       {% endif %}
-    </header>
+    </div>
     {% if not runs %}
     <p class="empty">Henüz çalışma yok.</p>
     {% endif %}
@@ -72,33 +82,9 @@
         · {{ run.started_at[:16] | replace('T', ' ') }}
         {% if run.finished_at %} → {{ run.finished_at[11:16] }}{% endif %}
       </summary>
-      <table>
-        <thead>
-          <tr><th>Kaynak</th><th>Durum</th><th>İlan</th><th>Hata</th></tr>
-        </thead>
-        <tbody>
-          {% for s in run.sources %}
-          <tr>
-            <td>{{ source_labels.get(s.source, s.source) }}</td>
-            <td>{{ s.status }}</td>
-            <td>{{ s.listings_found }}</td>
-            <td class="error">{{ s.error }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      {% if run.logs %}
-      <ul class="logs">
-        {% for log in run.logs %}
-        <li class="log-{{ log.level }}">
-          <span class="log-level">[{{ log.level }}]</span>
-          {% if log.source %}<span class="badge badge-source">{{ source_labels.get(log.source, log.source) }}</span>{% endif %}
-          {{ log.message }}
-        </li>
-        {% endfor %}
-      </ul>
-      {% endif %}
+      {{ source_table(run.sources) }}
+      {% if run.logs %}{{ log_list(run.logs) }}{% endif %}
     </details>
     {% endfor %}
-  </article>
+  </section>
 </div>

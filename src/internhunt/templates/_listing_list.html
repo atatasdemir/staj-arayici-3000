@@ -6,9 +6,9 @@
   <article class="card">
     <header>
       {% if l.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
-      <strong><a href="/listings/{{ l.id }}">{{ l.title }}</a></strong>
+      <strong><a href="/listings/{{ l.id }}">{{ l.title | unescape_text }}</a></strong>
     </header>
-    <p class="meta">{{ l.company }}{% if l.location %} · {{ l.location }}{% endif %}</p>
+    <p class="meta">{{ l.company | unescape_text }}{% if l.location %} · {{ l.location | unescape_text }}{% endif %}</p>
     <footer class="card-footer">
       <span>
         {% for s in l.sources %}<span class="badge badge-source">{{ source_labels.get(s, s) }}</span>{% endfor %}
@@ -18,7 +18,7 @@
         {% if l.deadline %}<span>Son: {{ l.deadline }}</span>{% endif %}
         {% if l.posted_date %}<span>{{ l.posted_date }}</span>{% endif %}
       </span>
-      <button type="button" class="star" title="Yıldızla/çıkar"
+      <button type="button" class="star{% if l.starred %} is-starred{% endif %}" title="Yıldızla/çıkar"
               hx-post="/listings/{{ l.id }}/star"
               hx-target="#listing-list" hx-swap="innerHTML" hx-include="#filters">
         {{ '★' if l.starred else '☆' }}

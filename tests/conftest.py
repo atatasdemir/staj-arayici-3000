@@ -20,6 +20,21 @@ def clean_internhunt_env(monkeypatch):
             monkeypatch.delenv(key, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_real_scrape_subprocess(monkeypatch):
+    """Never launch the real CLI from tests.
+
+    The subprocess would load config.yaml and open the developer's real
+    database (and could scrape live sites into it). Tests that care about the
+    spawn monkeypatch it again themselves. The fake returns a PID that is alive,
+    so the run it "started" is not reaped as orphaned.
+    """
+    monkeypatch.setattr(
+        "internhunt.scrape.spawn_scrape_process",
+        lambda run_id, triggered_by="manual": os.getpid(),
+    )
+
+
 @pytest.fixture
 def config(tmp_path) -> Config:
     return replace(

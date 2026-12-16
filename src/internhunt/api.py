@@ -21,6 +21,7 @@ from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
+    fail_stale_runs,
     start_scrape_via_subprocess,
     upsert_listing,
 )
@@ -190,11 +191,13 @@ def api_scrape_runs(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[dict]:
     """Run history with per-source status and log rows."""
+    fail_stale_runs(_db(request))
     return _db(request).list_scrape_runs(limit=limit)
 
 
 @api_router.get("/scrape/runs/{run_id}", response_model=ScrapeRunOut, tags=["scrape"])
 def api_scrape_run(request: Request, run_id: int) -> dict:
+    fail_stale_runs(_db(request))
     run = _db(request).get_scrape_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail=f"run {run_id} not found")
@@ -242,6 +245,7 @@ def api_clear_scrape_logs(request: Request, keep: int = 0) -> dict:
     Never deletes an actively running scrape.
     """
     db = _db(request)
+    fail_stale_runs(db)
     deleted = db.delete_scrape_runs(keep_latest=keep)
     return {"deleted": deleted, "keep": keep}
 

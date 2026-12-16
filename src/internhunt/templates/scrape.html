@@ -1,28 +1,29 @@
 {% extends "base.html" %}
 {% block title %}Tarama · InternHunt{% endblock %}
 {% block content %}
-<h1>Tarama</h1>
+<div class="stack">
+  <h1 class="page-title">Tarama</h1>
 
-{% include "_scrape_panel.html" %}
+  {% include "_scrape_panel.html" %}
 
-<article>
-  <header><strong>Kaynaklar</strong></header>
-  <ul class="source-toggles">
-    {% for s in sources %}
-    <li>
-      <label>
-        <input type="checkbox" {% if s.enabled %}checked{% endif %} disabled />
-        {{ s.label }}
-        {% if not s.has_adapter %}<span class="meta">(adapter henüz yok)</span>{% endif %}
-      </label>
-    </li>
-    {% endfor %}
-  </ul>
-  <p class="meta">
-    Kaynak açma/kapama <code>config.yaml</code> → <code>sources</code> üzerinden yapılır
-    (arayüzden değişiklik milestone 7). Adapter'ı olmayan kaynaklar çalışma sırasında
-    "atlandı" olarak işaretlenir. Tek bir kaynak için:
-    <code>uv run python -m internhunt scrape --source youthall</code>
-  </p>
-</article>
+  <section class="panel" aria-labelledby="sources-title">
+    <h2 id="sources-title" class="panel-title">Kaynaklar</h2>
+    <ul class="source-toggles">
+      {% for s in sources %}
+      <li>
+        <label>
+          <input type="checkbox" {% if s.enabled %}checked{% endif %} disabled />
+          {{ s.label }}
+          {% if not s.has_adapter %}<span class="meta">(adapter henüz yok)</span>{% endif %}
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="meta">
+      Kaynak açma/kapama <code>config.yaml</code> → <code>sources</code> üzerinden yapılır.
+      Adapter'ı olmayan kaynaklar çalışma sırasında "atlandı" olarak işaretlenir.
+      Tek bir kaynak için: <code>uv run python -m internhunt scrape --source youthall</code>
+    </p>
+  </section>
+</div>
 {% endblock %}

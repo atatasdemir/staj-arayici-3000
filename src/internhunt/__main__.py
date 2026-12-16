@@ -83,10 +83,12 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_logs_clear(args: argparse.Namespace) -> int:
     from internhunt.config import load_config
     from internhunt.db import Database
+    from internhunt.scrape import fail_stale_runs
 
     cfg = load_config()
     db = Database(cfg.db_path)
     db.init()
+    fail_stale_runs(db)
     keep = args.keep
     deleted = db.delete_scrape_runs(keep_latest=keep)
     if keep > 0:

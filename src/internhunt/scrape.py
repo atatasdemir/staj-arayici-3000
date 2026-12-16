@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -32,7 +33,15 @@ PROTECTED_STATUSES: tuple[str, ...] = ("applied", "interview", "rejected")
 # Auto-expirable states (everything except protected + already expired).
 EXPIRABLE_STATUSES: tuple[str, ...] = ("new", "saved", "ignored")
 
+# A 'running' row with no recorded PID is considered dead after this long.
 STALE_RUN_MINUTES = 30
+# Upper bound even when the recorded PID is alive: after a reboot the OS may
+# have handed that PID to an unrelated process.
+MAX_RUN_MINUTES = 6 * 60
+
+# Written to scrape_logs by the scraper itself and by the web process that spawned it.
+_WORKER_PID_LOG = "scrape process started (pid {pid})"
+_PID_RE = re.compile(r"^(?:scrape process|web: subprocess) started \(pid (\d+)\)$")
 
 
 class ScrapeConflict(RuntimeError):
@@ -214,6 +223,7 @@ def run_scrape(
         db.insert_scrape_log(run_id, message, source=source, level=level)
 
     print(f"[run #{run_id}] start: targets={','.join(targets) or 'none'}")
+    log(_WORKER_PID_LOG.format(pid=os.getpid()))
     log(
         f"run started (triggered_by={triggered_by}, "
         f"targets={','.join(targets) or 'none'})"
@@ -345,23 +355,116 @@ def spawn_scrape_process(run_id: int, triggered_by: str = "manual") -> int:
     return process.pid
 
 
-def fail_stale_runs(db: Database, max_age_minutes: int = STALE_RUN_MINUTES) -> list[int]:
-    """Mark a 'running' row failed when its process clearly died mid-run."""
-    running = db.get_running_run()
-    if running is None:
-        return []
-    started = datetime.fromisoformat(running["started_at"])
-    age = datetime.now(timezone.utc) - started
-    if age < timedelta(minutes=max_age_minutes):
-        return []
-    db.update_scrape_run(running["id"], status="failed", finished_at=utcnow())
-    db.insert_scrape_log(
-        running["id"],
-        f"marked failed: still 'running' after {int(age.total_seconds() // 60)} min "
-        "(process died?)",
-        level="error",
+def _pid_alive(pid: int) -> bool:
+    """Whether a process with this PID currently exists. Never signals it."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        # os.kill(pid, 0) is NOT a probe on Windows (0 is CTRL_C_EVENT).
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        query_limited_information, still_active, access_denied = 0x1000, 259, 5
+        handle = kernel32.OpenProcess(query_limited_information, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == access_denied
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+
+    try:
+        # If it is our own child and has exited, collect it: a zombie would
+        # otherwise look alive for as long as the web server runs.
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return False
+    except ChildProcessError:
+        pass  # not our child
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _stale_reason(db: Database, run: dict, max_age_minutes: int) -> str | None:
+    """Why this 'running' row should be reaped, or None if it looks healthy."""
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(run["started_at"])
+    minutes = int(age.total_seconds() // 60)
+    with db.connection() as conn:
+        messages = conn.execute(
+            "SELECT message FROM scrape_logs "
+            "WHERE run_id = ? AND source IS NULL ORDER BY id DESC",
+            (run["id"],),
+        ).fetchall()
+    # Newest first: the scraper's own PID wins over the launcher's.
+    pid = next(
+        (int(m.group(1)) for row in messages if (m := _PID_RE.match(row["message"]))),
+        None,
     )
-    return [running["id"]]
+    if pid is None:
+        if minutes >= max_age_minutes:
+            return f"no process recorded, still 'running' after {minutes} min"
+        return None
+    if not _pid_alive(pid):
+        return f"process {pid} is no longer alive"
+    if minutes >= MAX_RUN_MINUTES:
+        return f"still 'running' after {minutes} min"
+    return None
+
+
+def fail_stale_runs(db: Database, max_age_minutes: int = STALE_RUN_MINUTES) -> list[int]:
+    """Mark every orphaned 'running' row failed; returns the reaped run ids.
+
+    Cheap enough to call on every status check. A run with a live process is
+    left alone however long it takes (up to MAX_RUN_MINUTES).
+    """
+    with db.connection() as conn:
+        running = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM scrape_runs WHERE status = 'running' ORDER BY id"
+            ).fetchall()
+        ]
+    reaped: list[int] = []
+    for run in running:
+        reason = _stale_reason(db, run, max_age_minutes)
+        if reason is None:
+            continue
+        now = utcnow()
+        with db.connection() as conn:
+            # Conditional: the scraper may have written its final status
+            # between our read and now, and that result must win.
+            cursor = conn.execute(
+                "UPDATE scrape_runs SET status = 'failed', finished_at = ? "
+                "WHERE id = ? AND status = 'running'",
+                (now, run["id"]),
+            )
+            if cursor.rowcount == 0:
+                continue
+            conn.execute(
+                "UPDATE scrape_sources SET status = 'failed', finished_at = ?, "
+                "error = 'stale/orphaned run' "
+                "WHERE run_id = ? AND status IN ('pending', 'running')",
+                (now, run["id"]),
+            )
+            conn.execute(
+                "INSERT INTO scrape_logs (run_id, level, message, created_at) "
+                "VALUES (?, 'error', ?, ?)",
+                (run["id"], f"marked failed: stale/orphaned run ({reason})", now),
+            )
+        reaped.append(run["id"])
+    return reaped
 
 
 def start_scrape_via_subprocess(

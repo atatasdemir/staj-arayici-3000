@@ -1,95 +1,239 @@
-"""Startup catch-up trigger logic tests.
+"""Startup catch-up and stale-run reaping, exercised through the real app.
 
-Verifies that the app lifespan correctly triggers a CLI subprocess when
-the last successful scrape is older than catchup_hours and no run is active.
+The subprocess spawn is always faked; PID liveness is faked too, except in the
+one test that checks the real OS probe.
 """
 
-import pytest
-from datetime import datetime, timezone, timedelta
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
-from internhunt.config import load_config
+import pytest
+from fastapi.testclient import TestClient
 
+from internhunt import scrape as scrape_module
+from internhunt.app import create_app
+from internhunt.config import default_config
+from internhunt.db import Database, utcnow
+from internhunt.scrape import fail_stale_runs, run_scrape
 
-class TestCatchupConditions:
-    """Test the condition logic for catch-up triggering."""
-
-    def test_no_last_success_skips(self):
-        """If no last successful scrape, catch-up is skipped."""
-        last_finished = None
-        catchup_hours = 20
-        # When last_finished is None, the lifespan skips catch-up
-        assert last_finished is None
-
-    def test_recent_last_success_skips(self):
-        """If last success is within catchup_hours, no trigger."""
-        from datetime import datetime, timezone, timedelta
-        last_dt = datetime.now(timezone.utc) - timedelta(hours=5)  # 5 hours ago
-        catchup_hours = 20
-        age = datetime.now(timezone.utc) - last_dt
-        assert age <= timedelta(hours=catchup_hours), "Recent scrape: no trigger"
-
-    def test_stale_last_success_triggers(self):
-        """If last success is older than catchup_hours, trigger."""
-        from datetime import datetime, timezone, timedelta
-        last_dt = datetime.now(timezone.utc) - timedelta(hours=30)  # 30 hours ago
-        catchup_hours = 20
-        age = datetime.now(timezone.utc) - last_dt
-        assert age > timedelta(hours=catchup_hours), "Stale scrape: trigger"
-
-    def test_no_running_run_triggers(self):
-        """If no run is active, catch-up can trigger."""
-        # This is checked in lifespan: running = app.state.db.get_running_run()
-        # If running is None, no active scrape
-        running = None
-        assert running is None  # No active run
-
-    def test_running_run_skips(self):
-        """If a run is already active, catch-up is skipped."""
-        from unittest.mock import MagicMock
-        running = MagicMock()
-        running.status = "running"
-        assert running.status == "running"  # Active run exists
+LIVE_PID = 1001
+DEAD_PID = 1002
 
 
-class TestCatchupIntegration:
-    """Integration-style tests for catch-up in the app lifespan."""
+def ago(**kwargs) -> str:
+    return (datetime.now(timezone.utc) - timedelta(**kwargs)).isoformat(
+        timespec="seconds"
+    )
 
-    def test_catchup_with_stale_last_run_uses_monkeypatch(self, monkeypatch):
-        """Verify catch-up logic: stale last run + no active run = spawn subprocess."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
 
-        cfg = load_config()
-        # Set very short catchup threshold for testing
-        cfg = replace(cfg, catch_up_hours=1, seed_demo_data=False)
+@pytest.fixture
+def cfg(tmp_path):
+    return replace(
+        default_config(),
+        db_path=tmp_path / "catchup.db",
+        seed_demo_data=False,
+        config_path=None,
+        catch_up_hours=20,
+        sources={"youthall": True},
+    )
 
-        # Create app - lifespan will run and check catch-up conditions
-        app = create_app(cfg)
 
-        # The catch-up trigger happens inside lifespan; we verify
-        # the app was created successfully and the db has the right state
-        # by checking that no SystemExit was raised during creation
-        assert app is not None
+@pytest.fixture
+def db(cfg) -> Database:
+    database = Database(cfg.db_path)
+    database.init()
+    return database
 
-    def test_catchup_recent_last_run_no_spawn(self, monkeypatch):
-        """With recent last success, catch-up should NOT spawn subprocess."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
 
-        cfg = load_config()
-        cfg = replace(cfg, catch_up_hours=1, seed_demo_data=False)
+@pytest.fixture
+def spawned(monkeypatch) -> list[tuple[int, str]]:
+    calls: list[tuple[int, str]] = []
 
-        app = create_app(cfg)
-        assert app is not None
+    def fake_spawn(run_id: int, triggered_by: str = "manual") -> int:
+        calls.append((run_id, triggered_by))
+        return LIVE_PID
 
-    def test_catchup_with_running_run_no_spawn(self, monkeypatch):
-        """With an active run, catch-up should NOT spawn subprocess."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
+    monkeypatch.setattr(scrape_module, "spawn_scrape_process", fake_spawn)
+    return calls
 
-        cfg = load_config()
-        cfg = replace(cfg, catch_up_hours=1, seed_demo_data=False)
 
-        app = create_app(cfg)
-        assert app is not None
+@pytest.fixture(autouse=True)
+def fake_liveness(monkeypatch):
+    monkeypatch.setattr(scrape_module, "_pid_alive", lambda pid: pid == LIVE_PID)
+
+
+def add_success(db: Database, finished_at: str) -> int:
+    return db.insert_scrape_run("manual", "success", finished_at, finished_at)
+
+
+def add_running(db: Database, pid: int | None, started_at: str | None = None) -> int:
+    run_id = db.insert_scrape_run("manual", "running", started_at or utcnow())
+    if pid is not None:
+        db.insert_scrape_log(run_id, f"web: subprocess started (pid {pid})")
+    return run_id
+
+
+# ------------------------------------------------------------------ catch-up
+
+
+def test_catchup_spawns_exactly_one_run_without_blocking_itself(cfg, db, spawned):
+    old_id = add_success(db, ago(hours=30))
+
+    with TestClient(create_app(cfg)):
+        pass
+
+    runs = [run for run in db.list_scrape_runs() if run["id"] != old_id]
+    assert len(runs) == 1  # no phantom row next to the real one
+    assert spawned == [(runs[0]["id"], "startup")]
+    assert runs[0]["triggered_by"] == "startup"
+    assert runs[0]["status"] == "running"
+
+
+def test_catchup_skipped_when_last_success_is_recent(cfg, db, spawned):
+    add_success(db, ago(hours=5))
+    with TestClient(create_app(cfg)):
+        pass
+    assert spawned == []
+    assert len(db.list_scrape_runs()) == 1
+
+
+def test_catchup_skipped_while_a_live_run_exists(cfg, db, spawned):
+    add_success(db, ago(hours=30))
+    run_id = add_running(db, LIVE_PID)
+    with TestClient(create_app(cfg)):
+        pass
+    assert spawned == []
+    assert db.get_scrape_run(run_id)["status"] == "running"
+
+
+def test_catchup_not_blocked_by_an_orphaned_run(cfg, db, spawned):
+    add_success(db, ago(hours=30))
+    orphan_id = add_running(db, DEAD_PID)
+    with TestClient(create_app(cfg)):
+        pass
+    assert db.get_scrape_run(orphan_id)["status"] == "failed"
+    assert len(spawned) == 1
+    assert spawned[0][1] == "startup"
+
+
+def test_catchup_without_runnable_sources_leaves_no_row(cfg, db, spawned):
+    add_success(db, ago(hours=30))
+    with TestClient(create_app(replace(cfg, sources={}))):
+        pass
+    assert spawned == []
+    assert db.get_running_run() is None
+    assert len(db.list_scrape_runs()) == 1
+
+
+# ------------------------------------------------- reaping through the app
+
+
+def test_startup_reaps_every_orphaned_run(cfg, db, spawned):
+    ids = [add_running(db, DEAD_PID, ago(days=10)) for _ in range(3)]
+    db.insert_scrape_source(ids[0], "eleman", "running")
+
+    with TestClient(create_app(cfg)):
+        for run_id in ids:
+            run = db.get_scrape_run(run_id)
+            assert run["status"] == "failed"
+            assert run["finished_at"]
+            assert "marked failed: stale/orphaned run" in run["logs"][-1]["message"]
+    assert db.get_scrape_run(ids[0])["sources"][0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("path", ["/scrape", "/scrape/refresh"])
+def test_status_check_reenables_scrape_button(cfg, db, spawned, path):
+    with TestClient(create_app(cfg)) as client:
+        # Orphaned *after* startup, so only the status check can reap it.
+        run_id = add_running(db, DEAD_PID)
+        response = client.get(path)
+
+    assert response.status_code == 200
+    button = response.text.split('hx-post="/scrape"')[1].split(">")[0]
+    assert "disabled" not in button
+    assert 'hx-trigger="every 3s"' not in response.text
+    assert db.get_scrape_run(run_id)["status"] == "failed"
+
+
+def test_live_run_keeps_scrape_button_disabled(cfg, db, spawned):
+    with TestClient(create_app(cfg)) as client:
+        add_running(db, LIVE_PID, ago(hours=2))
+        response = client.get("/scrape")
+    button = response.text.split('hx-post="/scrape"')[1].split(">")[0]
+    assert "disabled" in button
+
+
+@pytest.mark.parametrize("path", ["/scrape/logs/clear", "/api/scrape/logs/clear"])
+def test_clear_history_removes_orphaned_runs_but_not_live_ones(cfg, db, spawned, path):
+    with TestClient(create_app(cfg)) as client:
+        orphan_id = add_running(db, DEAD_PID)
+        live_id = add_running(db, LIVE_PID)
+        assert client.post(path).status_code == 200
+
+    assert db.get_scrape_run(orphan_id) is None
+    assert db.get_scrape_run(live_id)["status"] == "running"
+
+
+def test_api_status_poll_reaps_orphaned_run(cfg, db, spawned):
+    with TestClient(create_app(cfg)) as client:
+        run_id = add_running(db, DEAD_PID)
+        assert client.get(f"/api/scrape/runs/{run_id}").json()["status"] == "failed"
+
+
+# ------------------------------------------------------------ reaping rules
+
+
+@pytest.mark.parametrize(
+    ("pid", "age", "reaped"),
+    [
+        (DEAD_PID, {"seconds": 5}, True),
+        (LIVE_PID, {"hours": 2}, False),  # slow but alive: leave it
+        (LIVE_PID, {"hours": 7}, True),  # past the hard cap (PID reuse)
+        (None, {"minutes": 5}, False),  # may not have logged its PID yet
+        (None, {"minutes": 45}, True),
+    ],
+)
+def test_reaping_rules(db, pid, age, reaped):
+    run_id = add_running(db, pid, ago(**age))
+    assert fail_stale_runs(db) == ([run_id] if reaped else [])
+
+
+def test_scraper_records_its_own_pid_and_it_wins_over_the_launcher(cfg, db, monkeypatch):
+    run_id = add_running(db, DEAD_PID)
+    run_scrape(replace(cfg, sources={}), run_id=run_id)
+    db_messages = [log["message"] for log in db.get_scrape_run(run_id)["logs"]]
+    assert f"scrape process started (pid {os.getpid()})" in db_messages
+
+    with db.connection() as conn:
+        conn.execute("UPDATE scrape_runs SET status = 'running' WHERE id = ?", (run_id,))
+    monkeypatch.setattr(scrape_module, "_pid_alive", lambda pid: pid == os.getpid())
+    assert fail_stale_runs(db) == []
+
+
+def test_reaper_does_not_overwrite_a_run_that_just_finished(db, monkeypatch):
+    run_id = add_running(db, DEAD_PID)
+
+    def finishes_then_exits(pid: int) -> bool:
+        db.update_scrape_run(run_id, status="success", finished_at=utcnow())
+        return False
+
+    monkeypatch.setattr(scrape_module, "_pid_alive", finishes_then_exits)
+    assert fail_stale_runs(db) == []
+    assert db.get_scrape_run(run_id)["status"] == "success"
+
+
+def test_pid_alive_against_a_real_process(monkeypatch):
+    monkeypatch.undo()  # use the real probe
+    process = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
+    )
+    try:
+        assert scrape_module._pid_alive(process.pid)
+    finally:
+        process.communicate(timeout=10)
+    assert not scrape_module._pid_alive(process.pid)

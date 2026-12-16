@@ -26,12 +26,14 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
+from internhunt.formatting import format_description, unescape_text
 from internhunt.sources import SOURCE_LABELS
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
+    fail_stale_runs,
     start_scrape_via_subprocess,
     upsert_listing,
 )
@@ -96,6 +98,8 @@ def _list_context(db: Database, filters: dict) -> dict:
 
 def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None) -> dict:
     """Context for scrape.html / _scrape_panel.html (live progress included)."""
+    # Before deciding whether "Şimdi tara" is disabled.
+    fail_stale_runs(db)
     runs = db.list_scrape_runs(limit=20)
     running = next((run for run in runs if run["status"] == "running"), None)
     return {
@@ -123,6 +127,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         created = app.state.db.init()
         if created and cfg.seed_demo_data:
             fake.seed_demo(app.state.db)
+        fail_stale_runs(app.state.db)
         # Startup catch-up only when demo data was NOT seeded (fresh production start).
         # If demo data was seeded we skip catch-up so test expectations stay stable.
         if not cfg.seed_demo_data:
@@ -135,10 +140,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 age = datetime.now(timezone.utc) - last_dt
                 if age > timedelta(hours=catchup_hours):
                     try:
-                        app.state.db.insert_scrape_run(
-                            triggered_by="startup", status="running", started_at=datetime.now(timezone.utc).isoformat()
-                        )
-                        pid = start_scrape_via_subprocess(
+                        # Creates and owns the scrape_runs row; do not insert one here.
+                        start_scrape_via_subprocess(
                             app.state.db, cfg, triggered_by="startup"
                         )
                     except (ScrapeConflict, NoRunnableSources, SpawnFailure):
@@ -171,6 +174,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         status_labels=STATUS_LABELS,
         source_labels=SOURCE_LABELS,
         config=cfg,
+    )
+    templates.env.filters.update(
+        format_description=format_description,
+        unescape_text=unescape_text,
     )
     app.state.templates = templates
 
@@ -330,6 +337,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.post("/scrape/logs/clear", response_class=HTMLResponse, include_in_schema=False)
     def scrape_clear_logs(request: Request) -> HTMLResponse:
         """Clear scrape run history (HTMX: returns refreshed panel)."""
+        fail_stale_runs(app.state.db)
         deleted = app.state.db.delete_scrape_runs(keep_latest=0)
         message = f"{deleted} çalışma silindi."
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)

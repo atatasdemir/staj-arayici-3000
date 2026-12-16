@@ -1,11 +1,12 @@
-const CACHE_NAME = "internhunt-v1";
+const CACHE_NAME = "internhunt-v2";
 const API_URL = "/api/listings";
 
 self.addEventListener("install", (event) => {
-  // Pre-cache the app shell and API responses
+  // Never pre-cache HTML pages: this worker is cache-first, so they would go stale.
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(["/", "/listings", API_URL]);
+      return cache.addAll([API_URL]);
     })
   );
 });
@@ -44,7 +45,7 @@ self.addEventListener("activate", (event) => {
             return caches.delete(name);
           }
         })
-      );
+      ).then(() => self.clients.claim());
     })
   );
 });

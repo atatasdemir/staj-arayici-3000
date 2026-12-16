@@ -1,89 +1,105 @@
-<div id="detail-content"
-     hx-get="/listings/{{ listing.id }}" hx-trigger="listingsChanged from:body">
-  <p><a href="/listings">← İlanlara dön</a></p>
+<div id="detail-content" class="stack"
+     hx-get="/listings/{{ listing.id }}" hx-trigger="listingsChanged from:body" hx-swap="outerHTML">
+  <p class="back-link"><a href="/listings">← İlanlara dön</a></p>
 
-  <article>
-    <header>
-      <h1>{{ listing.title }}</h1>
-      <p class="meta">
-        {{ listing.company }}{% if listing.location %} · {{ listing.location }}{% endif %}
-        {% for s in listing.sources %}<span class="badge badge-source">{{ source_labels.get(s, s) }}</span>{% endfor %}
-        <span class="badge badge-{{ listing.status }}">{{ status_labels.get(listing.status, listing.status) }}</span>
-        {% if listing.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
-      </p>
-    </header>
-
-    <div class="detail-grid">
-      <section>
-        <h3>Açıklama</h3>
-        <p>{{ listing.description | e | replace('\n', '<br>') | safe }}</p>
-        {% if not listing.description %}<p class="meta">Açıklama yok.</p>{% endif %}
-      </section>
-
-      <aside>
-        <h3>Bilgiler</h3>
-        <dl>
-          {% if listing.posted_date %}<dt>İlan tarihi</dt><dd>{{ listing.posted_date }}</dd>{% endif %}
-          {% if listing.deadline %}<dt>Son başvuru</dt><dd>{{ listing.deadline }}</dd>{% endif %}
-          {% if listing.employment_type %}<dt>Tür</dt><dd>{{ listing.employment_type }}</dd>{% endif %}
-          {% if listing.contact_email %}
-          <dt>E-posta</dt>
-          <dd class="copy-row">
-            <a href="mailto:{{ listing.contact_email }}">{{ listing.contact_email }}</a>
-            <button type="button" class="copy" data-copy="{{ listing.contact_email }}">Kopyala</button>
-          </dd>
-          {% endif %}
-          {% if listing.contact_phone %}
-          <dt>Telefon</dt>
-          <dd class="copy-row">
-            <a href="tel:{{ listing.contact_phone }}">{{ listing.contact_phone }}</a>
-            <button type="button" class="copy" data-copy="{{ listing.contact_phone }}">Kopyala</button>
-          </dd>
-          {% endif %}
-          {% if listing.company_url %}
-          <dt>Şirket</dt>
-          <dd><a href="{{ listing.company_url }}" target="_blank" rel="noopener">{{ listing.company_url }}</a></dd>
-          {% endif %}
-          <dt>Kaynak bağlantıları</dt>
-          <dd>
-            {% for u in listing.source_urls %}
-            <a href="{{ u }}" target="_blank" rel="noopener">{{ loop.index }}. bağlantı ↗</a>{% if not loop.last %} · {% endif %}
-            {% else %}—{% endfor %}
-          </dd>
-          <dt>İlk görülme</dt><dd>{{ listing.first_seen[:10] }}</dd>
-          <dt>Son görülme</dt><dd>{{ listing.last_seen[:10] }}</dd>
-        </dl>
-        {% if listing.url %}
-        <p><a class="outline" href="{{ listing.url }}" target="_blank" rel="noopener">Orijinal ilanı aç ↗</a></p>
-        {% endif %}
-        {% if listing.apply_url %}
-        <p><a href="{{ listing.apply_url }}" target="_blank" rel="noopener">Başvur ↗</a></p>
-        {% endif %}
-      </aside>
-    </div>
-
-    <section class="detail-actions">
+  <section class="panel detail-header" aria-labelledby="detail-title">
+    <h1 id="detail-title">{{ listing.title | unescape_text }}</h1>
+    {% if listing.company or listing.location %}
+    <p class="detail-subtitle">
+      {% if listing.company %}<strong>{{ listing.company | unescape_text }}</strong>{% endif %}
+      {% if listing.company and listing.location %}·{% endif %}
+      {% if listing.location %}{{ listing.location | unescape_text }}{% endif %}
+    </p>
+    {% endif %}
+    <p class="badges">
+      <span class="badge badge-{{ listing.status }}">{{ status_labels.get(listing.status, listing.status) }}</span>
+      {% if listing.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
+    </p>
+    <div class="detail-actions">
       <form hx-post="/listings/{{ listing.id }}/status"
-            hx-target="#detail-content" hx-swap="innerHTML" hx-trigger="change">
-        <label for="status-select">Durum</label>
-        <select id="status-select" name="status">
+            hx-target="#detail-content" hx-swap="outerHTML" hx-trigger="change">
+        <select name="status" aria-label="Durum">
           {% for status, label in status_labels.items() %}
           <option value="{{ status }}" {% if listing.status == status %}selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </form>
-      <button type="button"
+      <button type="button" class="secondary outline"
               hx-post="/listings/{{ listing.id }}/star"
-              hx-target="#detail-content" hx-swap="innerHTML">
+              hx-target="#detail-content" hx-swap="outerHTML">
         {{ '★ Yıldızlı' if listing.starred else '☆ Yıldızla' }}
       </button>
-    </section>
+      {% if listing.apply_url %}
+      <a role="button" href="{{ listing.apply_url }}" target="_blank" rel="noopener">Başvur ↗</a>
+      {% endif %}
+      {% if listing.url %}
+      <a role="button" class="outline" href="{{ listing.url }}" target="_blank" rel="noopener">Orijinal ilanı aç ↗</a>
+      {% endif %}
+    </div>
+  </section>
 
+  <section class="panel" aria-labelledby="meta-title">
+    <h2 id="meta-title" class="panel-title">Bilgiler</h2>
+    <dl class="meta-bar">
+      <div>
+        <dt>Kaynak</dt>
+        <dd>{% for s in listing.sources %}<span class="badge badge-source">{{ source_labels.get(s, s) }}</span>{% else %}-{% endfor %}</dd>
+      </div>
+      {% if listing.posted_date %}<div><dt>İlan tarihi</dt><dd>{{ listing.posted_date }}</dd></div>{% endif %}
+      {% if listing.deadline %}<div><dt>Son başvuru</dt><dd>{{ listing.deadline }}</dd></div>{% endif %}
+      {% if listing.employment_type %}<div><dt>Tür</dt><dd>{{ listing.employment_type | unescape_text }}</dd></div>{% endif %}
+      {% if listing.contact_email %}
+      <div>
+        <dt>E-posta</dt>
+        <dd class="copy-row">
+          <a href="mailto:{{ listing.contact_email }}">{{ listing.contact_email }}</a>
+          <button type="button" class="copy secondary outline" data-copy="{{ listing.contact_email }}">Kopyala</button>
+        </dd>
+      </div>
+      {% endif %}
+      {% if listing.contact_phone %}
+      <div>
+        <dt>Telefon</dt>
+        <dd class="copy-row">
+          <a href="tel:{{ listing.contact_phone }}">{{ listing.contact_phone }}</a>
+          <button type="button" class="copy secondary outline" data-copy="{{ listing.contact_phone }}">Kopyala</button>
+        </dd>
+      </div>
+      {% endif %}
+      {% if listing.company_url %}
+      <div>
+        <dt>Şirket</dt>
+        <dd><a href="{{ listing.company_url }}" target="_blank" rel="noopener">{{ listing.company_url }}</a></dd>
+      </div>
+      {% endif %}
+      <div>
+        <dt>Kaynak bağlantıları</dt>
+        <dd>
+          {% for u in listing.source_urls %}
+          <a href="{{ u }}" target="_blank" rel="noopener">{{ loop.index }}. bağlantı ↗</a>{% if not loop.last %} · {% endif %}
+          {% else %}-{% endfor %}
+        </dd>
+      </div>
+      <div><dt>İlk görülme</dt><dd>{{ listing.first_seen[:10] }}</dd></div>
+      <div><dt>Son görülme</dt><dd>{{ listing.last_seen[:10] }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel" aria-labelledby="notes-title">
+    <h2 id="notes-title" class="panel-title">Notlar ve takip</h2>
     <form hx-post="/listings/{{ listing.id }}/notes"
-          hx-target="#detail-content" hx-swap="innerHTML">
-      <label for="notes">Notlar</label>
-      <textarea id="notes" name="notes" rows="4" placeholder="Kendine notlar…">{{ listing.notes }}</textarea>
-      <button type="submit">Notu kaydet</button>
+          hx-target="#detail-content" hx-swap="outerHTML">
+      <textarea name="notes" rows="4" aria-labelledby="notes-title" placeholder="Kendine notlar…">{{ listing.notes }}</textarea>
+      <button type="submit" class="button-compact">Notu kaydet</button>
     </form>
-  </article>
+  </section>
+
+  <section class="panel" aria-labelledby="description-title">
+    <h2 id="description-title" class="panel-title">Açıklama</h2>
+    {% if listing.description %}
+    <div class="description">{{ listing.description | format_description }}</div>
+    {% else %}
+    <p class="meta">Açıklama yok.</p>
+    {% endif %}
+  </section>
 </div>
