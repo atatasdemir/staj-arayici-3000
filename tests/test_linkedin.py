@@ -11,7 +11,10 @@ from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.sources.base import HttpClient, SourceError
 from internhunt.sources.linkedin import (
     LinkedInAdapter,
+    build_location_param,
+    has_internship_signal,
     is_authwall,
+    location_ok,
     normalize_linkedin_job_url,
     parse_detail,
     parse_search_cards,
@@ -99,7 +102,12 @@ def test_adapter_search_parses_public_cards_and_details():
         url = str(request.url)
         if url.startswith("https://www.linkedin.com/jobs/search"):
             assert request.url.params["keywords"] == "staj"
-            assert request.url.params["location"] == "Turkey"
+            # Configured cities are scoped to Türkiye; f_E=1 = Internship.
+            assert request.url.params["location"] in {
+                "İstanbul, Türkiye",
+                "Tekirdağ, Türkiye",
+            }
+            assert request.url.params["f_E"] == "1"
             return httpx.Response(200, text=SEARCH_HTML)
         if "production-intern-at-the-magnum-ice-cream-company-4492697923" in url:
             return httpx.Response(200, text=DETAIL_HTML)
@@ -109,7 +117,7 @@ def test_adapter_search_parses_public_cards_and_details():
 
     logs: list[tuple[str, str]] = []
     adapter = LinkedInAdapter(_make_http(handler), log=lambda msg, level="info": logs.append((level, msg)))
-    listings = adapter.search(["staj"], ["Turkey"])
+    listings = adapter.search(["staj"], ["İstanbul", "Tekirdağ"])
 
     assert len(listings) == 2
     first = next(item for item in listings if "magnum" in item.url)
@@ -160,7 +168,7 @@ def test_adapter_stops_detail_fetches_after_first_429():
     adapter = LinkedInAdapter(
         _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
     )
-    listings = adapter.search(["staj"], ["Turkey"])
+    listings = adapter.search(["staj"], ["İstanbul", "Tekirdağ"])
 
     # Both cards still come back (card-only data) ...
     assert len(listings) == 2
@@ -188,12 +196,141 @@ def test_adapter_stops_detail_fetches_after_authwall_page():
     adapter = LinkedInAdapter(
         _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
     )
-    listings = adapter.search(["staj"], ["Turkey"])
+    listings = adapter.search(["staj"], ["İstanbul", "Tekirdağ"])
 
     assert len(listings) == 2
     assert len(set(detail_hits)) == 1, f"detail fetches were not stopped: {detail_hits}"
     assert any("detail blocked" in m for _, m in logs)
     assert any("detail fetching stopped for the rest of this run" in m for _, m in logs)
+
+
+# ------------------------------------------------------ strict post-filters
+
+def _mk_search_html(cards: list[tuple[str, str, str]]) -> str:
+    """Build a minimal public-search page: (title, company, location) cards."""
+    parts = ["<html><body><ul>"]
+    for i, (title, company, location) in enumerate(cards):
+        parts.append(
+            f'<li><div class="base-search-card" data-entity-urn="urn:li:jobPosting:{4500000000 + i}">'
+            f'<a class="base-card__full-link" href="https://www.linkedin.com/jobs/view/'
+            f'test-job-{i}-{4500000000 + i}/"></a>'
+            f'<div class="base-search-card__info">'
+            f'<h3 class="base-search-card__title">{title}</h3>'
+            f'<h4 class="base-search-card__subtitle"><a href="#">{company}</a></h4>'
+            f'<span class="job-search-card__location">{location}</span>'
+            f'<time datetime="2026-12-01"></time>'
+            f"</div></div></li>"
+        )
+    parts.append("</ul></body></html>")
+    return "".join(parts)
+
+
+def test_location_ok_matrix():
+    cities = ["İstanbul", "Kocaeli"]
+    # Inside the configured cities (ASCII + Turkish spellings) ...
+    assert location_ok("İstanbul, Türkiye", cities)
+    assert location_ok("Istanbul, Türkiye", cities)
+    assert location_ok("Bayrampaşa, İstanbul, Türkiye", cities)
+    assert location_ok("İzmit, Kocaeli, Türkiye", cities)
+    # ... country-level / remote-TR cannot disprove the cities ...
+    assert location_ok("Türkiye", cities)
+    assert location_ok("Uzaktan, Türkiye", cities)
+    assert location_ok("", cities)
+    # ... out-of-config Turkish city is still rejected ...
+    assert not location_ok("Bursa, Türkiye", cities)
+    # ... and every US/foreign shape is rejected.
+    assert not location_ok("Columbus, Ohio, Birleşik Devletler", cities)
+    assert not location_ok("San Diego, Kaliforniya, Birleşik Devletler", cities)
+    assert not location_ok("United States", cities)
+    assert not location_ok("Almanya", cities)
+    # Foreign locations are rejected even with no city configured.
+    assert not location_ok("United States", [])
+
+
+def test_title_internship_signal_matrix():
+    assert has_internship_signal("Production Intern")
+    assert has_internship_signal("Stajyer Mühendis")
+    assert has_internship_signal("Aday Mühendis")
+    assert has_internship_signal("Working Student - Mechanical")
+    assert has_internship_signal("Co-op Student")
+    assert has_internship_signal("Yetenek Programı - Üretim")
+    # Full-time roles seen in the live flood must NOT pass.
+    assert not has_internship_signal("Tesis Müdürü")
+    assert not has_internship_signal("Parts Production Manager")
+    assert not has_internship_signal("Assembly Production Engineer")
+    assert not has_internship_signal("Senior Application Sales Engineer")
+    assert not has_internship_signal("")
+
+
+def test_build_location_param_scopes_to_turkey():
+    assert build_location_param("Kocaeli") == "Kocaeli, Türkiye"
+    assert build_location_param("İstanbul") == "İstanbul, Türkiye"
+    # Already country-scoped values pass through unchanged.
+    assert build_location_param("Turkey") == "Turkey"
+    assert build_location_param("Türkiye") == "Türkiye"
+    assert build_location_param("") == ""
+
+
+def test_search_rejects_fulltime_and_foreign_cards():
+    """Adapter-level: only in-city Turkish internships survive both filters."""
+    cards = [
+        ("Production Intern", "ACME", "Istanbul, Türkiye"),                 # keep
+        ("Stajyer", "KOCA", "İzmit, Kocaeli, Türkiye"),                     # keep
+        ("Tesis Müdürü", "FAB", "Kocaeli, Türkiye"),                        # drop: full-time
+        ("Parts Production Manager", "FAB", "Gebze, Kocaeli, Türkiye"),     # drop: full-time
+        ("Stajyer", "BUR", "Bursa, Türkiye"),                               # drop: out-of-city
+        (
+            "Working Student",
+            "US Co",
+            "Columbus, Ohio, Birleşik Devletler",
+        ),                                                                  # drop: US
+        ("Intern", "US Co", "San Diego, Kaliforniya, Birleşik Devletler"),   # drop: US
+        ("Long Term Intern", "US Co", "United States"),                      # drop: US
+    ]
+    search_html = _mk_search_html(cards)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.startswith("https://www.linkedin.com/jobs/search"):
+            return httpx.Response(200, text=search_html)
+        # Detail fetches are not needed by the filters; answer 404 so the
+        # adapter falls back to card data (and proves pre-filtering ran).
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = LinkedInAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["İstanbul", "Kocaeli"])
+
+    kept = sorted(item.title for item in listings)
+    assert kept == ["Production Intern", "Stajyer"]
+    # Both rejection reasons are logged.
+    assert any("without an internship signal" in m for _, m in logs)
+    assert any("outside the configured cities" in m for _, m in logs)
+
+
+def test_search_all_filtered_returns_empty_not_error():
+    """Cards parsed but every one filtered out -> empty result with a warning."""
+    search_html = _mk_search_html(
+        [
+            ("Tesis Müdürü", "FAB", "Kocaeli, Türkiye"),
+            ("Intern", "US Co", "United States"),
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).startswith("https://www.linkedin.com/jobs/search"):
+            return httpx.Response(200, text=search_html)
+        return httpx.Response(404, text="not found")
+
+    logs: list[tuple[str, str]] = []
+    adapter = LinkedInAdapter(
+        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    )
+    listings = adapter.search(["staj"], ["İstanbul"])
+    assert listings == []
+    assert any("0 listings after filtering" in m for _, m in logs)
 
 
 # ----------------------------------------------------------- add-by-URL

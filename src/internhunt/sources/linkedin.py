@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urlsplit, urlunsplit
@@ -47,10 +48,14 @@ from internhunt.sources.base import Listing, SourceAdapter, SourceError
 BASE_URL = "https://www.linkedin.com"
 SEARCH_URL = f"{BASE_URL}/jobs/search"
 # Public logged-out search form params (observed on /jobs/search).
+# f_E=1 = "Internship" experience level filter, so the public endpoint only
+# returns internship postings (full-time roles are filtered server-side too;
+# the title/location post-filters below are the safety net).
 SEARCH_FIXED_PARAMS: list[tuple[str, str]] = [
     ("position", "1"),
     ("pageNum", "0"),
     ("trk", "public_jobs_jobs-search-bar_search-submit"),
+    ("f_E", "1"),
 ]
 
 # ----------------------------- selectors/patterns -----------------------------
@@ -394,6 +399,138 @@ def _is_rate_limit_or_authwall(message: str) -> bool:
     return any(marker in low for marker in _DETAIL_STOP_MARKERS)
 
 
+# ----------------------------- post-filters ---------------------------------
+# The live DB showed two floods this section prevents: US/foreign listings
+# (the public search is not country-scoped by default) and Turkish full-time
+# roles that merely matched a keyword. Both filters run on the card data
+# before any detail fetch and again on the merged listing afterwards.
+
+_TURKEY_LABELS = {"tr", "turkiye", "turkey"}
+# Turkish-market remote label; bare English "Remote" is not accepted as TR.
+_REMOTE_TR_LABELS = {"uzaktan"}
+# Foreign country names/aliases as they appear in LinkedIn locations (NFKD-
+# folded). Any of these in a location rejects the listing outright.
+_FOREIGN_COUNTRY_LABELS = {
+    "birlesik devletler",
+    "amerika birlesik devletleri",
+    "united states",
+    "united states of america",
+    "usa",
+    "amerika",
+    "kanada",
+    "canada",
+    "almanya",
+    "germany",
+    "fransa",
+    "france",
+    "ingiltere",
+    "united kingdom",
+    "hollanda",
+    "netherlands",
+    "italya",
+    "italy",
+    "ispanya",
+    "spain",
+    "polonya",
+    "poland",
+    "romanya",
+    "romania",
+    "bulgaristan",
+    "bulgaria",
+    "azerbaycan",
+    "azerbaijan",
+    "guercistan",
+    "georgia",
+    "irak",
+    "iran",
+    "suriye",
+    "rusya",
+    "rusya federasyonu",
+    "russia",
+    "ukraina",
+    "ukraine",
+    "misir",
+    "egypt",
+    "birlesik arap emirlikleri",
+    "united arab emirates",
+    "katar",
+    "qatar",
+    "kuveyt",
+    "kuwait",
+    "suudi arabistan",
+    "saudi arabia",
+}
+
+# Signals required in the TITLE of every kept listing.
+TITLE_INTERNSHIP_SIGNALS: tuple[str, ...] = (
+    "staj",
+    "stajyer",
+    "intern",
+    "working student",
+    "co-op",
+    "aday mühendis",
+    "yetenek programı",
+)
+
+
+def _norm(value: str) -> str:
+    """Turkish/Latin diacritic normalization (mirrors db._norm_turkish)."""
+    folded = unicodedata.normalize("NFKD", value or "")
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    stripped = stripped.replace("\u0130", "I").replace("\u0131", "i")
+    return " ".join(stripped.casefold().split())
+
+
+def has_internship_signal(*texts: str) -> bool:
+    """True when any text carries an internship signal (both sides NFKD-folded)."""
+    hay = _norm(" ".join(t for t in texts if t))
+    if not hay:
+        return False
+    return any(_norm(signal) in hay for signal in TITLE_INTERNSHIP_SIGNALS)
+
+
+def build_location_param(location: str) -> str:
+    """Scope a configured location to the Turkish market: 'Kocaeli' -> 'Kocaeli, Türkiye'.
+
+    Locations that already name Türkiye/Turkey/TR (or are a bare country
+    value from config) are passed through unchanged.
+    """
+    raw = (location or "").strip()
+    if not raw:
+        return ""
+    low = _norm(raw)
+    if "turkiye" in low or "turkey" in low or low == "tr":
+        return raw
+    return f"{raw}, Türkiye"
+
+
+def location_ok(location: str, cities: list[str]) -> bool:
+    """Keep only listings inside the configured cities (or country-level TR).
+
+    - Empty location: nothing to judge -> keep.
+    - Only Türkiye/TR/uzaktan parts ("Türkiye", "Uzaktan, Türkiye"):
+      country-level -> keep.
+    - Any part naming a foreign country ("Birleşik Devletler", "United
+      States", "Almanya", ...) -> rejected outright, whatever the config.
+    - Otherwise a specific place must match a configured city (NFKD-folded,
+      so "Istanbul" matches "İstanbul"); with no cities configured there is
+      nothing to enforce -> keep.
+    """
+    raw = (location or "").strip()
+    if not raw:
+        return True
+    parts = [p for p in (_norm(part) for part in raw.split(",")) if p]
+    if parts and all(p in _TURKEY_LABELS or p in _REMOTE_TR_LABELS for p in parts):
+        return True
+    if any(p in _FOREIGN_COUNTRY_LABELS for p in parts):
+        return False
+    wanted = [c for c in cities if c and c.strip()]
+    if not wanted:
+        return True
+    norm_loc = _norm(raw)
+    return any(_norm(c) in norm_loc for c in wanted)
+
+
 class LinkedInAdapter(SourceAdapter):
     id = "linkedin"
 
@@ -406,6 +543,7 @@ class LinkedInAdapter(SourceAdapter):
         if not keywords:
             raise SourceError("no keywords configured (config: keywords)")
 
+        cities = [c for c in (locations or []) if c and c.strip()]
         pairs: list[tuple[str, str]] = []
         if locations:
             for keyword in keywords:
@@ -421,7 +559,9 @@ class LinkedInAdapter(SourceAdapter):
         for keyword, location in pairs:
             params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
             if location:
-                params.append(("location", location))
+                # Scope the configured city to Türkiye so the public search
+                # does not return US/foreign postings for the same keyword.
+                params.append(("location", build_location_param(location)))
             try:
                 response = self.http.get(SEARCH_URL, params=params)
             except SourceError as exc:
@@ -459,9 +599,53 @@ class LinkedInAdapter(SourceAdapter):
                 "blocked, or keywords/locations are too narrow"
             )
 
+        # Strict post-filters (also applied before each detail fetch so
+        # irrelevant /jobs/view/ requests are never made):
+        # - title must carry an internship signal (drops full-time roles),
+        # - location must be inside the configured cities / Türkiye
+        #   (drops US and other foreign listings).
         listings: list[Listing] = []
+        dropped_title = 0
+        dropped_location = 0
         for card in cards.values():
-            listings.append(self._detail_or_card(card))
+            if not has_internship_signal(card.title):
+                dropped_title += 1
+                continue
+            if not location_ok(card.location, cities):
+                dropped_location += 1
+                continue
+            listing = self._detail_or_card(card)
+            if not has_internship_signal(listing.title):
+                dropped_title += 1
+                continue
+            if not location_ok(listing.location, cities):
+                dropped_location += 1
+                continue
+            listings.append(listing)
+
+        if dropped_title:
+            self.log(
+                f"linkedin: dropped {dropped_title} card(s) without an "
+                "internship signal in the title (full-time roles)",
+                "info",
+            )
+        if dropped_location:
+            self.log(
+                f"linkedin: dropped {dropped_location} card(s) outside the "
+                f"configured cities/Türkiye ({', '.join(cities) or 'none configured'})",
+                "info",
+            )
+        if not listings:
+            self.log(
+                "linkedin: 0 listings after filtering - every parsed card was "
+                "a non-internship title or a foreign/out-of-city location",
+                "warning",
+            )
+        else:
+            self.log(
+                f"linkedin: {len(listings)} listing(s) kept of {len(cards)} parsed card(s)",
+                "info",
+            )
         return listings
 
     def _stop_details_if_blocked(self, exc: SourceError) -> None:
