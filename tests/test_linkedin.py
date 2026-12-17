@@ -151,32 +151,51 @@ def test_adapter_search_authwall_raises_clear_error():
         adapter.search(["staj"], ["Turkey"])
 
 
-def test_adapter_stops_detail_fetches_after_first_429():
-    """First 429 on a detail page -> no further /jobs/view/ requests that run."""
+@pytest.mark.parametrize("status", [429, 999, 403])
+def test_adapter_stops_detail_fetches_after_first_429(status):
+    """A 429 (or 999/403) on a detail page is not retried and stops all further ones."""
     detail_hits: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if url.startswith("https://www.linkedin.com/jobs/search"):
+        if request.url.path == "/jobs/search":
             return httpx.Response(200, text=SEARCH_HTML)
-        if "/jobs/view/" in url:
-            detail_hits.append(url)
-            return httpx.Response(429, text="too many requests")
-        return httpx.Response(404, text="not found")
+        detail_hits.append(str(request.url))
+        return httpx.Response(status, text="blocked")
 
     logs: list[tuple[str, str]] = []
-    adapter = LinkedInAdapter(
-        _make_http(handler), log=lambda msg, level="info": logs.append((level, msg))
+    http = HttpClient(
+        0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler), max_attempts=3
     )
+    adapter = LinkedInAdapter(http, log=lambda msg, level="info": logs.append((level, msg)))
     listings = adapter.search(["staj"], ["İstanbul", "Tekirdağ"])
 
     # Both cards still come back (card-only data) ...
     assert len(listings) == 2
-    assert all(item.title for item in listings)
-    # ... but only ONE card's detail URL was ever requested (the 429 may be
-    # retried internally by HttpClient, so count distinct URLs, not hits).
-    assert len(set(detail_hits)) == 1, f"detail fetches were not stopped: {detail_hits}"
+    assert all(item.title and not item.description for item in listings)
+    # ... from exactly one detail request: no retries, and none for the second card.
+    assert len(detail_hits) == 1, f"expected a single detail request, got {detail_hits}"
     assert any("detail fetching stopped for the rest of this run" in m for _, m in logs)
+
+
+def test_adapter_still_retries_detail_fetches_on_a_server_error():
+    """The no-retry rule is for block statuses only."""
+    attempts: dict[str, int] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs/search":
+            return httpx.Response(200, text=SEARCH_HTML)
+        url = str(request.url)
+        attempts[url] = attempts.get(url, 0) + 1
+        if attempts[url] == 1:
+            return httpx.Response(503, text="unavailable")
+        return httpx.Response(200, text=DETAIL_HTML)
+
+    http = HttpClient(0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler))
+    listings = LinkedInAdapter(http).search(["staj"], ["İstanbul", "Tekirdağ"])
+
+    assert sorted(attempts.values()) == [2, 2]
+    assert len(listings) == 2
+    assert all(item.description for item in listings)
 
 
 def test_adapter_stops_detail_fetches_after_authwall_page():
@@ -202,6 +221,237 @@ def test_adapter_stops_detail_fetches_after_authwall_page():
     assert len(set(detail_hits)) == 1, f"detail fetches were not stopped: {detail_hits}"
     assert any("detail blocked" in m for _, m in logs)
     assert any("detail fetching stopped for the rest of this run" in m for _, m in logs)
+
+
+# ------------------------------- what does and doesn't trip the detail breaker
+
+OTHER_JOB = "intern-at-acme-4490000002"
+DETAIL_OK_HTML = (
+    '<h2 class="top-card-layout__title">Intern</h2>'
+    '<div class="show-more-less-html__markup">Full description</div>'
+)
+
+
+def _search_then_details(first_job: str, first_response: httpx.Response):
+    """Search finds `first_job` then OTHER_JOB; only the first detail page is unusual.
+
+    Returns (job pages requested, description of each resulting listing).
+    """
+    cards = "".join(
+        '<div class="base-search-card">'
+        f'<a href="https://tr.linkedin.com/jobs/view/{job}/"></a>'
+        '<h3 class="base-search-card__title">Intern</h3>'
+        '<span class="job-search-card__location">Istanbul, Türkiye</span></div>'
+        for job in (first_job, OTHER_JOB)
+    )
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/jobs/search":
+            return httpx.Response(200, text=cards)
+        if not path.startswith("/jobs/view/"):
+            # Where a redirect landed. No wall markers in the body, on purpose.
+            return httpx.Response(200, text="<html></html>")
+        job = path.split("/")[3]
+        requested.append(job)
+        if job == first_job:
+            return first_response
+        return httpx.Response(200, text=DETAIL_OK_HTML)
+
+    http = HttpClient(0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler))
+    listings = LinkedInAdapter(http).search(["intern"], ["İstanbul"])
+    return requested, [listing.description for listing in listings]
+
+
+def test_detail_404_on_a_url_containing_checkpoint_does_not_trip_the_breaker():
+    job = "intern-at-checkpoint-systems-4490000001"
+    requested, descriptions = _search_then_details(job, httpx.Response(404))
+
+    # The dead posting falls back to card data; the next one still gets its detail page.
+    assert requested == [job, OTHER_JOB]
+    assert descriptions == ["", "Full description"]
+
+
+def test_detail_page_at_a_url_containing_authwall_is_not_an_authwall():
+    job = "intern-at-authwall-security-4490000001"
+    # Like a real page, it links to itself, so the word is in the body too.
+    canonical = f'<link rel="canonical" href="https://tr.linkedin.com/jobs/view/{job}/">'
+    requested, descriptions = _search_then_details(
+        job, httpx.Response(200, text=canonical + DETAIL_OK_HTML)
+    )
+
+    assert requested == [job, OTHER_JOB]
+    assert descriptions == ["Full description", "Full description"]
+
+
+@pytest.mark.parametrize(
+    "landed_on",
+    [
+        "/checkpoint/challenge/AgF",
+        "/authwall?trk=bf",
+        "/uas/login?session_redirect=%2Fjobs",
+        "/login?session_redirect=%2Fjobs",
+    ],
+)
+def test_detail_redirected_to_a_wall_trips_the_breaker(landed_on):
+    job = "intern-at-beta-4490000001"
+    requested, descriptions = _search_then_details(
+        job, httpx.Response(302, headers={"Location": landed_on})
+    )
+
+    assert requested == [job]  # the second posting's page was never requested
+    assert descriptions == ["", ""]
+
+
+# ------------------------------------ search pacing + search-level breaker
+
+KEYWORDS = ["staj", "intern", "stajyer"]
+CITIES = ["İstanbul", "Tekirdağ"]  # 3 keywords x 2 cities = 6 search queries
+
+
+def _adapter_answering(*answers: httpx.Response):
+    """An adapter whose n-th search query gets answers[n]; the rest get the fixture."""
+    searches: list[httpx.Request] = []
+    details: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs/search":
+            searches.append(request)
+            if len(searches) <= len(answers):
+                return answers[len(searches) - 1]
+            return httpx.Response(200, text=SEARCH_HTML)
+        details.append(str(request.url))
+        return httpx.Response(200, text=DETAIL_HTML)
+
+    logs: list[tuple[str, str]] = []
+    http = HttpClient(
+        0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler), max_attempts=3
+    )
+    adapter = LinkedInAdapter(http, log=lambda msg, level="info": logs.append((level, msg)))
+    return adapter, searches, details, logs
+
+
+def test_search_breaker_stops_after_first_429_and_keeps_earlier_cards():
+    adapter, searches, details, logs = _adapter_answering(
+        httpx.Response(200, text=SEARCH_HTML),
+        httpx.Response(429, text="too many requests"),
+    )
+    listings = adapter.search(KEYWORDS, CITIES)
+
+    # The 429 was sent once (no retries) and none of the 4 remaining queries went out.
+    assert len(searches) == 2
+    assert details == []  # nor any detail page
+    assert sorted(item.company for item in listings) == [
+        "Akçansa",
+        "The Magnum Ice Cream Company",
+    ]
+    assert all(item.description == "" for item in listings)  # card data only
+    assert adapter.skip_expiry is True
+    assert any(
+        level == "warning"
+        and "search circuit breaker tripped (HTTP 429" in msg
+        and "remaining 4 search query(s)" in msg
+        for level, msg in logs
+    )
+
+
+@pytest.mark.parametrize(
+    "status, body",
+    [(403, "forbidden"), (999, "request denied"), (200, AUTHWALL_HTML)],
+    ids=["403", "999", "authwall"],
+)
+def test_search_breaker_trips_on_other_block_signals(status, body):
+    adapter, searches, details, _logs = _adapter_answering(
+        httpx.Response(200, text=SEARCH_HTML),
+        httpx.Response(status, text=body),
+    )
+    listings = adapter.search(KEYWORDS, CITIES)
+
+    assert len(searches) == 2
+    assert details == []
+    assert len(listings) == 2
+    assert adapter.skip_expiry is True
+
+
+def test_search_breaker_trips_on_redirect_to_a_checkpoint():
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/jobs/search":
+            if paths.count("/jobs/search") == 1:
+                return httpx.Response(200, text=SEARCH_HTML)
+            return httpx.Response(302, headers={"Location": "/checkpoint/challenge"})
+        return httpx.Response(200, text="<html>security check</html>")
+
+    http = HttpClient(0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(handler))
+    listings = LinkedInAdapter(http).search(KEYWORDS, CITIES)
+
+    assert paths == ["/jobs/search", "/jobs/search", "/checkpoint/challenge"]
+    assert len(listings) == 2
+
+
+def test_search_breaker_with_no_cards_yet_still_fails_the_source():
+    adapter, searches, details, _logs = _adapter_answering(
+        httpx.Response(429, text="too many requests")
+    )
+    with pytest.raises(SourceError, match="blocked or unavailable"):
+        adapter.search(KEYWORDS, CITIES)
+    assert len(searches) == 1
+    assert details == []
+
+
+def test_ordinary_query_failure_keeps_searching_but_skips_expiry():
+    adapter, searches, _details, logs = _adapter_answering(
+        httpx.Response(200, text=SEARCH_HTML),
+        httpx.Response(404, text="not found"),
+    )
+    adapter.search(KEYWORDS, CITIES)
+
+    assert len(searches) == 6
+    assert adapter.skip_expiry is True
+    assert not any("circuit breaker" in msg for _, msg in logs)
+
+
+def test_complete_search_allows_expiry():
+    adapter, searches, _details, _logs = _adapter_answering()
+    adapter.search(KEYWORDS, CITIES)
+    assert len(searches) == 6
+    assert adapter.skip_expiry is False
+
+
+def test_search_queries_after_the_first_wait_4_to_8_seconds():
+    pending: list[float] = []
+    pauses: dict[str, list[float]] = {"search": [], "detail": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        kind = "search" if request.url.path == "/jobs/search" else "detail"
+        pauses[kind].append(pending.pop())
+        return httpx.Response(200, text=SEARCH_HTML if kind == "search" else DETAIL_HTML)
+
+    http = HttpClient(0, 0, sleep=pending.append, transport=httpx.MockTransport(handler))
+    LinkedInAdapter(http).search(KEYWORDS, CITIES)
+
+    first, *rest = pauses["search"]
+    assert first == 0  # client default; nothing to space out yet
+    assert len(rest) == 5
+    assert all(4.0 <= pause <= 8.0 for pause in rest)
+    assert pauses["detail"] and set(pauses["detail"]) == {0}  # details are unaffected
+
+
+def test_search_delay_is_overridable():
+    pauses: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        is_search = request.url.path == "/jobs/search"
+        return httpx.Response(200, text=SEARCH_HTML if is_search else DETAIL_HTML)
+
+    http = HttpClient(0, 0, sleep=pauses.append, transport=httpx.MockTransport(handler))
+    LinkedInAdapter(http, search_delay=(0, 0)).search(KEYWORDS, CITIES)
+
+    assert len(pauses) >= 6
+    assert set(pauses) == {0}
 
 
 # ------------------------------------------------------ strict post-filters

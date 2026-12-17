@@ -39,6 +39,14 @@ class SourceError(RuntimeError):
     """A scrape failure for one source; recorded in scrape_sources.error."""
 
 
+class HttpStatusError(SourceError):
+    """A request ended by its response status, available as `status_code`."""
+
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 def keyword_hit(needles: list[str], text: str) -> bool:
     """Advisory keyword match: True when no filter is set or a needle matches.
 
@@ -138,8 +146,9 @@ class HttpClient:
             transport=transport,
         )
 
-    def _polite_pause(self) -> None:
-        self._sleep(self._rng.uniform(self._delay_min, self._delay_max))
+    def _polite_pause(self, delay: tuple[float, float] | None = None) -> None:
+        low, high = delay if delay is not None else (self._delay_min, self._delay_max)
+        self._sleep(self._rng.uniform(low, high))
 
     @staticmethod
     def _retry_after_seconds(response: httpx.Response) -> float | None:
@@ -148,19 +157,32 @@ class HttpClient:
             return min(float(raw.strip()), 60.0)
         return None
 
-    def get(self, url: str, *, params: list[tuple[str, str]] | None = None) -> httpx.Response:
+    def get(
+        self,
+        url: str,
+        *,
+        params: list[tuple[str, str]] | None = None,
+        delay: tuple[float, float] | None = None,
+        no_retry: frozenset[int] = frozenset(),
+    ) -> httpx.Response:
         """GET with delays before every attempt and backoff on retryable failures.
 
         Raises SourceError when all attempts fail (or on a non-retryable 4xx).
+        `delay` replaces the client's (min, max) pause for this request. A status
+        in `no_retry` raises HttpStatusError at once, even if normally retried.
         """
         last_problem = "unknown error"
         for attempt in range(1, self._max_attempts + 1):
-            self._polite_pause()
+            self._polite_pause(delay)
             try:
                 response = self._client.get(url, params=params)
             except httpx.HTTPError as exc:
                 last_problem = f"{type(exc).__name__}: {exc}"
             else:
+                if response.status_code in no_retry:
+                    raise HttpStatusError(
+                        f"HTTP {response.status_code} for {url}", response.status_code
+                    )
                 if response.status_code == 429 or response.status_code >= 500:
                     last_problem = f"HTTP {response.status_code}"
                     retry_after = self._retry_after_seconds(response)
@@ -170,7 +192,9 @@ class HttpClient:
                         continue
                 elif response.status_code >= 400:
                     # Other client errors (404, 403, ...) will not improve on retry.
-                    raise SourceError(f"HTTP {response.status_code} for {url}")
+                    raise HttpStatusError(
+                        f"HTTP {response.status_code} for {url}", response.status_code
+                    )
                 else:
                     return response
             if attempt < self._max_attempts:
@@ -194,7 +218,7 @@ class SourceAdapter(ABC):
     id: str = ""
     # An adapter sets this to True during search() when its result cannot be
     # used as evidence that previously seen listings are gone (no expiry).
-    inconclusive: bool = False
+    skip_expiry: bool = False
 
     def __init__(
         self,

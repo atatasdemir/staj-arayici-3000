@@ -7,6 +7,7 @@ breakage is caught offline.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
@@ -14,10 +15,15 @@ import pytest
 
 from internhunt.sources.base import HttpClient, SourceError
 from internhunt.sources.youthall import (
+    MAX_PAGES,
+    SEARCH_URL,
     YouthallAdapter,
+    domain_terms,
     extract_contacts,
     html_to_text,
+    is_relevant,
     match_cities,
+    next_page_url,
     parse_city_map,
     parse_detail,
     parse_search_cards,
@@ -153,14 +159,14 @@ def test_search_composes_url_merges_details_and_applies_city_filter():
     adapter, logs = _make_adapter(handler)
     listings = adapter.search(["staj"], ["İstanbul"])
 
-    # 1st search: keyword only (city map not known yet); 2nd: redone with
-    # city[] parsed from the page; then one detail fetch per unique card.
+    # 1st request: the list without cities (to learn the city ids); 2nd: the same
+    # list with city[]. Neither carries a query.
     assert len(search_requests) == 2
-    first_params = search_requests[0].url.params
-    assert first_params["query"] == "staj"
-    assert first_params.get_list("type[]") == ["internship", "mt_internship"]
+    for request in search_requests:
+        assert "query" not in request.url.params
+        assert request.url.params.get_list("type[]") == ["internship", "mt_internship"]
     assert search_requests[1].url.params.get_list("city[]") == ["1"]
-    assert len(listings) == 7
+    assert len(listings) == 6  # 7 cards, minus "Sales - Marketing Intern"
 
     # Merge rules: JSON-LD wins for content, the card wins for display fields.
     top = listings[0]
@@ -191,7 +197,7 @@ def test_search_without_cities_skips_the_refetch():
     adapter, _logs = _make_adapter(counting_handler)
     listings = adapter.search(["staj"], [])
     assert search_count == 1
-    assert len(listings) == 7
+    assert len(listings) == 6
 
 
 def test_detail_failure_falls_back_to_card_data():
@@ -203,7 +209,9 @@ def test_detail_failure_falls_back_to_card_data():
     adapter, logs = _make_adapter(handler)
     listings = adapter.search(["staj"], [])
 
-    assert len(listings) == 7  # degraded, but nothing is lost
+    # No description could be read, so nothing is judged irrelevant by it;
+    # only the sales title is dropped.
+    assert len(listings) == 6
     top = listings[0]
     assert top.title == "Sefine Uzun Dönem Staj Programı"  # card title
     assert top.description  # card snippet becomes the description
@@ -218,21 +226,261 @@ def test_valid_zero_results_returns_empty_with_warning():
 
     adapter, logs = _make_adapter(handler)
     assert adapter.search(["makine mühendisliği stajı"], []) == []
-    assert adapter.inconclusive
-    assert any("0 results for every keyword" in message for message in logs)
+    assert adapter.skip_expiry
+    assert any("no internships listed" in message for message in logs)
 
 
-def test_one_empty_keyword_does_not_hide_results_from_another():
+# ------------------------------- broad list fetch + client-side filtering
+
+# Only multi-word keywords, none of which Youthall's own search can answer.
+KEYWORDS = [
+    "makine mühendisliği stajı",
+    "mechanical engineering intern",
+    "stajyer mühendis",
+    "otomotiv staj",
+    "üretim mühendisliği staj",
+    "tasarım mühendisliği staj",
+]
+CITY_PANEL = (
+    '<input name="city[]" value="1"><span>İstanbul</span>'
+    '<input name="city[]" value="52"><span>Kocaeli</span>'
+)
+# slug -> (title, description), modelled on real postings from the site.
+POSTINGS = {
+    "sefine": (
+        "Sefine Uzun Dönem Staj Programı",
+        "Mühendislikten işletme bölümlerine kadar tüm bölümlerde okuyan stajyerler bekliyoruz.",
+    ),
+    "cimsa": (
+        "Global Build-On Plus Internship Program",
+        "Students in engineering departments such as Mechanical, Chemical and Mining.",
+    ),
+    "tofas": (
+        "Tofaş Uzun Dönem Staj Programı",
+        "Otomotiv sektörünü üretim hattında, gerçek projelerle tanıma fırsatı.",
+    ),
+    "ef": (
+        "Sales - Marketing Intern",
+        "3. ve 4. sınıf öğrencileri ve yeni mezunlar; tüm bölümlerden başvurabilir.",
+    ),
+    "etstur": (
+        "Kariyere Erken Rezervasyon!",
+        "Staj programımız geleceğin turizm profesyonellerini yetiştirmek için tasarlandı.",
+    ),
+    "hukuk": (
+        "Hukuk Stajyeri",
+        "Üretim sektörünün lider şirketinde, hukuk fakültesi öğrencileri için.",
+    ),
+    "pazarlama": (
+        "Pazarlama Stajyeri",
+        "Sosyal medya ve içerik üretimine ilgi duyan öğrenciler.",
+    ),
+}
+
+
+def _list_page(titles: dict[str, str], next_href: str = "") -> str:
+    cards = "".join(
+        f'<div class="jobs"><a href="https://www.youthall.com/tr/{slug}/">'
+        f'<div class="jobs-content-title"><h5>{title}</h5></div></a></div>'
+        for slug, title in titles.items()
+    )
+    pager = f'<a class="page-link" rel="next" href="{next_href}">Next</a>' if next_href else ""
+    return (
+        f'{CITY_PANEL}<div id="internshipsGrid">{cards}</div>'
+        f'<div class="c-jobs-section-head"></div>{pager}'
+    )
+
+
+def _detail_page(title: str, description: str) -> str:
+    posting = {"@type": "JobPosting", "title": title, "description": description}
+    body = json.dumps(posting, ensure_ascii=False)
+    return f'<script type="application/ld+json">{body}</script>'
+
+
+def _site(postings: dict[str, tuple[str, str]]):
+    """A fake Youthall with `postings` on one list page, plus a log of requests."""
+    requests: list[httpx.Request] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
-        if "/en/jobs/" not in str(request.url):
-            return httpx.Response(200, text=load(DETAIL_HTML), request=request)
-        name = SEARCH_HTML if request.url.params["query"] == "staj" else EMPTY_HTML
-        return httpx.Response(200, text=load(name), request=request)
+        requests.append(request)
+        if request.url.path == "/en/jobs/":
+            titles = {slug: title for slug, (title, _) in postings.items()}
+            return httpx.Response(200, text=_list_page(titles))
+        title, description = postings[request.url.path.split("/")[2]]
+        return httpx.Response(200, text=_detail_page(title, description))
+
+    return handler, requests
+
+
+def test_multi_word_keywords_are_never_sent_to_the_site():
+    handler, requests = _site(POSTINGS)
+    adapter, _logs = _make_adapter(handler)
+
+    listings = adapter.search(KEYWORDS, ["İstanbul", "Kocaeli"])
+
+    assert listings  # this used to be 0
+    list_requests = [r for r in requests if r.url.path == "/en/jobs/"]
+    # One fetch to learn the city ids, one for the list - not one per keyword.
+    assert [r.url.params.get_list("city[]") for r in list_requests] == [[], ["1", "52"]]
+    assert all("query" not in r.url.params for r in requests)
+
+
+def test_keeps_engineering_programs_and_drops_unrelated_postings():
+    handler, _requests = _site(POSTINGS)
+    adapter, logs = _make_adapter(handler)
+
+    listings = adapter.search(KEYWORDS, [])
+
+    assert [listing.title for listing in listings] == [
+        "Sefine Uzun Dönem Staj Programı",
+        "Global Build-On Plus Internship Program",
+        "Tofaş Uzun Dönem Staj Programı",
+    ]
+    assert "7 raw card(s), 3 kept, 4 dropped as unrelated" in logs
+    assert not adapter.skip_expiry
+
+
+def test_sales_and_law_titles_are_dropped_without_fetching_their_pages():
+    handler, requests = _site(POSTINGS)
+    adapter, _logs = _make_adapter(handler)
+
+    adapter.search(KEYWORDS, [])
+
+    fetched = [r.url.path.split("/")[2] for r in requests if r.url.path != "/en/jobs/"]
+    assert fetched == ["sefine", "cimsa", "tofas", "etstur", "pazarlama"]
+
+
+@pytest.mark.parametrize(
+    "title, description",
+    [
+        ("Yaz Stajı", "Tüm bölümlerden öğrenciler başvurabilir."),
+        ("Summer Program", "Open to all majors and open to all disciplines."),
+        ("a Yetenek 3", "Makine Mühendisliği bölümlerinde öğrenim gören adaylar."),
+        ("MMO Akademi 2027", "Makina Mühendisleri Odası iş birliğiyle."),
+        ("Bahar Dönemi Staj Programı", "Üretim ve operasyon süreçlerini yerinde tanıma."),
+        ("Otomotiv Stajyeri", ""),
+        ("Tasarım Stajyeri", ""),
+        ("Satış Mühendisi Stajyeri", "Sahada müşteri ziyaretleri."),
+        ("Technical Sales Engineer Intern", ""),
+    ],
+)
+def test_relevant_postings(title, description):
+    assert is_relevant(title, description, domain_terms(KEYWORDS))
+
+
+@pytest.mark.parametrize(
+    "title, description",
+    [
+        # Another field by title, whatever the description says.
+        ("Sales - Marketing Intern", "Tüm bölümlerden başvurabilir."),
+        ("Otogaz Satış Stajyeri", "İşletme, İktisat veya Mühendislik bölümlerinden."),
+        ("Turizm Stajyeri", "Tüm bölümlerden başvurabilirsin."),
+        ("Legal Intern", "Join a leading engineering company."),
+        ("Hukuk Stajyeri", "Üretim sektörünün lider şirketi."),
+        # A term appears, but says nothing about the job.
+        ("Pazarlama Stajyeri", "İçerik üretimine ilgi duyman."),
+        ("Communication Intern", "Ajanslar ve tasarım ekipleriyle birlikte çalış."),
+        ("Design Intern", "We have decades of expertise in software engineering."),
+        ("Finans Stajyeri", "Tüm bölümlerle yakın çalışacaksın."),
+        # No field information at all.
+        ("Medical Affairs Intern", "Tıp veya Eczacılık öğrencisi."),
+        ("Foreign Trade Intern", "Business Administration, Economics or Logistics students."),
+    ],
+)
+def test_unrelated_postings(title, description):
+    assert not is_relevant(title, description, domain_terms(KEYWORDS))
+
+
+def test_field_terms_come_from_the_configured_keywords():
+    assert domain_terms(["makine mühendisliği stajı", "otomotiv staj"]) == {
+        "makine",
+        "muhendis",
+        "otomotiv",
+    }
+    posting = ("Uzun Dönem Staj", "Robotik laboratuvarında çalışacaksın.")
+    assert is_relevant(*posting, domain_terms(["robotik staj"]))
+    assert not is_relevant(*posting, domain_terms(["otomotiv staj"]))
+
+
+def test_posting_whose_description_cannot_be_read_is_kept():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/en/jobs/":
+            return httpx.Response(200, text=_list_page({"intern": "Summer Internship"}))
+        return httpx.Response(404)
 
     adapter, _logs = _make_adapter(handler)
-    listings = adapter.search(["makine mühendisliği stajı", "staj"], [])
-    assert len(listings) == 7
-    assert not adapter.inconclusive
+    assert [listing.title for listing in adapter.search(KEYWORDS, [])] == ["Summer Internship"]
+
+
+# -------------------------------------------------------------- pagination
+
+
+def test_next_page_url_from_real_pages():
+    assert next_page_url(load(JOBS_HTML), SEARCH_URL) == f"{SEARCH_URL}?page=2"
+    assert next_page_url(load(SEARCH_HTML), SEARCH_URL) == ""
+
+
+def test_follows_next_links_until_the_last_page():
+    list_requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/en/jobs/":
+            return httpx.Response(200, text=_detail_page("Staj", "Makine mühendisliği."))
+        list_requests.append(request)
+        if request.url.params.get("page") == "2":
+            return httpx.Response(200, text=_list_page({"second": "İkinci Staj"}))
+        # As on the live site: filters rewritten into the link, "&" escaped.
+        href = "/en/jobs/?type%5B0%5D=internship&amp;city%5B0%5D=1&amp;page=2"
+        return httpx.Response(200, text=_list_page({"first": "Birinci Staj"}, href))
+
+    adapter, logs = _make_adapter(handler)
+    listings = adapter.search(KEYWORDS, ["İstanbul"])
+
+    assert [listing.url for listing in listings] == [
+        "https://www.youthall.com/tr/first/",
+        "https://www.youthall.com/tr/second/",
+    ]
+    assert len(list_requests) == 3  # city ids, page 1, page 2
+    assert dict(list_requests[2].url.params) == {
+        "type[0]": "internship", "city[0]": "1", "page": "2",
+    }
+    assert "2 raw card(s), 2 kept, 0 dropped as unrelated" in logs
+    assert not adapter.skip_expiry
+
+
+def test_failing_later_page_keeps_earlier_results_and_skips_expiry():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/en/jobs/":
+            return httpx.Response(200, text=_detail_page("Staj", "Makine mühendisliği."))
+        if "page" in request.url.params:
+            return httpx.Response(500)
+        return httpx.Response(200, text=_list_page({"first": "Birinci Staj"}, "?page=2"))
+
+    adapter, logs = _make_adapter(handler)
+    listings = adapter.search(KEYWORDS, [])
+
+    assert len(listings) == 1
+    assert adapter.skip_expiry
+    assert any("could not read results page 2" in message for message in logs)
+
+
+def test_pagination_stops_at_the_page_cap():
+    pages: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/en/jobs/":
+            return httpx.Response(200, text=_detail_page("Staj", "Makine mühendisliği."))
+        page = int(request.url.params.get("page", "1"))
+        pages.append(page)
+        return httpx.Response(
+            200, text=_list_page({f"job-{page}": "Staj"}, f"?page={page + 1}")
+        )
+
+    adapter, _logs = _make_adapter(handler)
+    adapter.search(KEYWORDS, [])
+
+    assert pages == list(range(1, MAX_PAGES + 1))
+    assert adapter.skip_expiry
 
 
 @pytest.mark.parametrize(

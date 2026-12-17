@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -30,6 +32,57 @@ def test_init_creates_schema_with_wal(tmp_path: Path):
         }
     assert mode == "wal"
     assert {"listings", "scrape_runs", "scrape_sources", "scrape_logs"} <= tables
+
+
+def test_new_connections_enable_wal_and_a_busy_timeout(tmp_path: Path):
+    path = tmp_path / "plain.db"
+    with closing(sqlite3.connect(path)) as plain:
+        plain.execute("CREATE TABLE t (x)")
+        assert plain.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+
+    seen: list[tuple[str, int]] = []
+
+    def probe() -> None:
+        with Database(path).connection() as conn:
+            seen.append(
+                (
+                    conn.execute("PRAGMA journal_mode").fetchone()[0],
+                    conn.execute("PRAGMA busy_timeout").fetchone()[0],
+                )
+            )
+
+    probe()
+    worker = threading.Thread(target=probe)
+    worker.start()
+    worker.join()
+    assert seen == [("wal", 5000), ("wal", 5000)]
+
+
+def test_logs_and_pagewatcher_state_from_many_threads(db: Database):
+    run_id = db.insert_scrape_run("manual", "running", utcnow())
+    threads, rounds = 8, 40
+    start = threading.Barrier(threads, timeout=10)
+    errors: list[Exception] = []
+
+    def work(n: int) -> None:
+        url = f"https://example.com/{n}"
+        start.wait()
+        try:
+            for i in range(rounds):
+                db.insert_scrape_log(run_id, f"{n}:{i}", source=str(n))
+                db.upsert_pagewatcher_state(url, "hash", str(i))
+                assert db.get_pagewatcher_state(url) == ("hash", str(i))
+        except Exception as exc:
+            errors.append(exc)
+
+    workers = [threading.Thread(target=work, args=(n,)) for n in range(threads)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+
+    assert errors == []
+    assert len(db.get_scrape_run(run_id)["logs"]) == threads * rounds
 
 
 def test_insert_get_update_listing(db: Database):

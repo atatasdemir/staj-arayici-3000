@@ -28,6 +28,10 @@ delay_seconds:
   min: 1.5
   max: 4.0
 
+# How many sources are scraped at the same time (each one still waits the delay
+# above between its own requests). 1 = one after another, for low-RAM devices.
+max_workers: 4
+
 # Sources enabled for scheduled/web scrape runs.
 # youthall ships DISABLED: its user agreement prohibits scraping (§14.4) even
 # though robots.txt allows crawling - enable it knowingly (see AGENTS.md).

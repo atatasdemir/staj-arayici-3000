@@ -7,9 +7,13 @@ Site facts (verified live during milestone 2, fixtures in tests/fixtures/):
   by means of bots, scrapers or similar automated tools" (§14.4) and bulk
   extraction (§11.6). Therefore this adapter ships DISABLED in config.yaml;
   enable it only knowingly. See AGENTS.md.
-- Search is server-rendered HTML: GET /en/jobs/?query=...&type[]=internship
-  &type[]=mt_internship[&city[]=N]. No JSON endpoint, no pagination on query
-  searches (page 1 only).
+- The list is server-rendered HTML: GET /en/jobs/?type[]=internship
+  &type[]=mt_internship[&city[]=N]. No JSON endpoint. It is paginated at 18
+  cards a page, and the `rel="next"` link keeps the type and city filters.
+- The site's own `query=` search is not usable (checked Dec 2026): multi-word
+  queries such as "stajyer mühendis" return nothing, and even `query=staj`
+  misses most internships. The adapter never sends one; it reads the whole
+  city-filtered list and applies the configured keywords here (`is_relevant`).
 - The filter panel on the same page carries `city[]` inputs with numeric ids
   and Turkish labels; the id map is parsed from the page, never guessed.
 - Result cards live in <div id="internshipsGrid"> as `div.jobs > a` cards.
@@ -29,7 +33,7 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
+from internhunt.sources.base import Listing, SourceAdapter, SourceError, _fold
 
 BASE_URL = "https://www.youthall.com"
 SEARCH_URL = f"{BASE_URL}/en/jobs/"
@@ -52,6 +56,10 @@ CITY_INPUT_RE = re.compile(
     r'<input[^>]*name="city\[\]"[^>]*value="(\d+)"[^>]*>'
     r"[\s\S]{0,600}?<span>([^<]+)</span>"
 )
+NEXT_LINK_RE = re.compile(r'<a\b[^>]*\brel="next"[^>]*>')
+HREF_RE = re.compile(r'\bhref="([^"]+)"')
+# Upper bound on list pages per run, whatever the next links say.
+MAX_PAGES = 10
 
 # --- detail page -------------------------------------------------------------
 LD_JSON_RE = re.compile(r'<script type="application/ld\+json">([\s\S]*?)</script>')
@@ -199,6 +207,83 @@ def parse_search_cards(html: str) -> list[Card]:
     return cards
 
 
+def next_page_url(html: str, page_url: str) -> str:
+    """URL of the following results page, or "" on the last one."""
+    link = NEXT_LINK_RE.search(html)
+    href = HREF_RE.search(link.group(0)) if link else None
+    return urljoin(page_url, unescape(href.group(1))) if href else ""
+
+
+# ------------------------------------------------------------------ relevance
+#
+# All patterns run on folded text (lowercase, no diacritics) and match at a word
+# start, so Turkish suffixes are covered: "muhendis" finds "mühendisliği".
+
+# Keyword words that say "internship" but nothing about the field.
+_GENERIC_KEYWORD_WORDS = (
+    "staj", "intern", "program", "student", "ogrenci", "trainee", "donem", "uzun",
+)
+# Relevant whatever the keywords are: engineering, or open to every department.
+_ENGINEERING_RE = re.compile(r"\b(?:muhendis|engineer)")
+_ALL_DEPARTMENTS_RE = re.compile(
+    r"\b(?:tum|butun) bolumler(?!le| ile)"  # not "tüm bölümlerle (çalışmak)"
+    r"|\bher bolumden"
+    r"|\b(?:from|open to) (?:all|any) (?:departments?|majors?|disciplines?)\b"
+)
+# A posting titled like this is for another field, even if it accepts engineers
+# or "all departments" - unless the title itself says engineer.
+_UNRELATED_TITLE_RE = re.compile(
+    r"\b(?:satis|sales\b|turizm|tourism\b|otel|hotel|hukuk|avukat|law\b|legal\b)"
+)
+# Keyword terms too common in other fields' descriptions ("tasarım ekipleri").
+_TITLE_ONLY_TERMS = frozenset({"tasarim"})
+# Phrases that contain a term but say nothing about the job: content creation,
+# and software companies describing themselves.
+_FALSE_FRIENDS_RE = re.compile(
+    r"\b(?:icerik|video) uretim\w*|\b(?:software|yazilim) (?:engineer|muhendis)\w*"
+)
+
+
+def _normalize(text: str) -> str:
+    return _fold(text).replace("makina", "makine")  # both spellings are common
+
+
+def _mentions(terms: frozenset[str], text: str) -> bool:
+    return any(re.search(rf"\b{term}", text) for term in terms)
+
+
+def domain_terms(keywords: list[str]) -> frozenset[str]:
+    """The field words in the configured keywords, as match prefixes.
+
+    ["makine mühendisliği stajı", "otomotiv staj"] -> {"makine", "muhendis", "otomotiv"}
+    """
+    words = re.findall(r"[a-z]{4,}", _normalize(" ".join(keywords)))
+    return frozenset(
+        word[:8] for word in words if not word.startswith(_GENERIC_KEYWORD_WORDS)
+    )
+
+
+def has_unrelated_title(title: str) -> bool:
+    """True for sales/tourism/law titles that don't also say engineer."""
+    heading = _normalize(title)
+    return bool(_UNRELATED_TITLE_RE.search(heading)) and not _ENGINEERING_RE.search(heading)
+
+
+def is_relevant(title: str, description: str, terms: frozenset[str]) -> bool:
+    """Whether a posting fits the configured field or is open to every department."""
+    if has_unrelated_title(title):
+        return False
+    heading = _normalize(title)
+    if _ENGINEERING_RE.search(heading) or _mentions(terms, heading):
+        return True
+    body = _FALSE_FRIENDS_RE.sub(" ", _normalize(description))
+    return bool(
+        _ENGINEERING_RE.search(body)
+        or _ALL_DEPARTMENTS_RE.search(body)
+        or _mentions(terms - _TITLE_ONLY_TERMS, body)
+    )
+
+
 # ---------------------------------------------------------------- detail page
 
 
@@ -322,73 +407,104 @@ def _merge(card: Card, detail: DetailData) -> Listing:
 class YouthallAdapter(SourceAdapter):
     id = "youthall"
 
-    @staticmethod
-    def _search_params(keyword: str, city_params: list[tuple[str, str]]) -> list[tuple[str, str]]:
-        params: list[tuple[str, str]] = [("query", keyword)]
-        params.extend(("type[]", job_type) for job_type in JOB_TYPES)
-        params.extend(city_params)
-        return params
-
-    def _search_page(self, keyword: str, city_params: list[tuple[str, str]]) -> str:
-        return self.http.get(SEARCH_URL, params=self._search_params(keyword, city_params)).text
-
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         if not keywords:
             raise SourceError("no keywords configured (config: keywords)")
 
-        cards: dict[str, Card] = {}
-        city_map: dict[str, str] | None = None
-        city_params: list[tuple[str, str]] = []
-
-        for keyword in keywords:
-            html = self._search_page(keyword, city_params)
-            if city_map is None:
-                city_map = parse_city_map(html)
-                if not city_map:
-                    self.log("city filter panel could not be parsed; no city filter", "warning")
-                else:
-                    ids, unmatched = match_cities(locations, city_map)
-                    if unmatched:
-                        self.log(
-                            "no city id for: " + ", ".join(unmatched), "info"
-                        )
-                    if ids:
-                        city_params = [("city[]", city_id) for city_id in ids]
-                        self.log(
-                            f"city filter applied for {len(ids)} configured city(ies)",
-                            "info",
-                        )
-                        # First keyword was fetched before the map was known: redo it.
-                        html = self._search_page(keyword, city_params)
-
-            found = parse_search_cards(html)
-            if not found and not (GRID_RE.search(html) and EMPTY_STATE_RE.search(html)):
-                raise SourceError(
-                    f"{keyword}: no result cards and no empty-state marker - "
-                    "page structure changed or the response was blocked"
-                )
-            fresh = sum(1 for card in found if card.url not in cards)
-            for card in found:
-                cards.setdefault(card.url, card)
-            self.log(f"query {keyword!r}: {len(found)} card(s), {fresh} new", "info")
-
+        cards = self._list_internships(locations)
         if not cards:
-            # A real "no results" page for every keyword. Not a failure, but not
-            # proof that stored listings were taken down either.
-            self.inconclusive = True
+            # A real "no results" page. Not a failure, but not proof that stored
+            # listings were taken down either.
+            self.skip_expiry = True
             self.log(
-                "0 results for every keyword (valid empty-state pages) - keywords/cities "
-                "may be too narrow; existing listings will not be expired",
+                "no internships listed for the configured cities (valid empty-state "
+                "page); existing listings will not be expired",
                 "warning",
             )
             return []
 
+        terms = domain_terms(keywords)
         listings: list[Listing] = []
+        dropped: list[str] = []
         for card in cards.values():
-            listings.append(self._detail_listing(card))
+            if has_unrelated_title(card.title):
+                dropped.append(card.title)  # no need to fetch its page
+                continue
+            listing, description_read = self._detail_listing(card)
+            # Without the description there is nothing to judge by: keep the card.
+            if description_read and not is_relevant(
+                listing.title, f"{card.snippet}\n{listing.description}", terms
+            ):
+                dropped.append(listing.title)
+                continue
+            listings.append(listing)
+
+        self.log(
+            f"{len(cards)} raw card(s), {len(listings)} kept, "
+            f"{len(dropped)} dropped as unrelated",
+            "info" if listings else "warning",
+        )
+        if dropped:
+            self.log("dropped as unrelated: " + "; ".join(dropped))
         return listings
 
-    def _detail_listing(self, card: Card) -> Listing:
+    def _city_params(self, html: str, locations: list[str]) -> list[tuple[str, str]]:
+        if not locations:
+            return []
+        city_map = parse_city_map(html)
+        if not city_map:
+            self.log("city filter panel could not be parsed; no city filter", "warning")
+            return []
+        ids, unmatched = match_cities(locations, city_map)
+        if unmatched:
+            self.log("no city id for: " + ", ".join(unmatched))
+        if ids:
+            self.log(f"city filter applied for {len(ids)} configured city(ies)")
+        return [("city[]", city_id) for city_id in ids]
+
+    def _list_internships(self, locations: list[str]) -> dict[str, Card]:
+        """Every internship listed for the configured cities, keyed by URL."""
+        params = [("type[]", job_type) for job_type in JOB_TYPES]
+        response = self.http.get(SEARCH_URL, params=params)
+        city_params = self._city_params(response.text, locations)
+        if city_params:
+            # The city ids come from the page itself, so this takes a second request.
+            response = self.http.get(SEARCH_URL, params=params + city_params)
+
+        html = response.text
+        found = parse_search_cards(html)
+        if not found and not (GRID_RE.search(html) and EMPTY_STATE_RE.search(html)):
+            raise SourceError(
+                "no result cards and no empty-state marker - "
+                "page structure changed or the response was blocked"
+            )
+        cards = {card.url: card for card in found}
+
+        url = next_page_url(html, str(response.url))
+        for page in range(2, MAX_PAGES + 1):
+            if not url:
+                break
+            try:
+                response = self.http.get(url)
+                found = parse_search_cards(response.text)
+                if not found:
+                    raise SourceError("no result cards on it")
+            except SourceError as exc:
+                # Keep what we have, but a partial list must not expire anything.
+                self.skip_expiry = True
+                self.log(f"could not read results page {page}: {exc}", "warning")
+                break
+            for card in found:
+                cards.setdefault(card.url, card)
+            url = next_page_url(response.text, str(response.url))
+        else:
+            if url:
+                self.skip_expiry = True
+                self.log(f"stopped after {MAX_PAGES} results pages", "warning")
+        return cards
+
+    def _detail_listing(self, card: Card) -> tuple[Listing, bool]:
+        """The listing for a card, and whether its description could be read."""
         try:
             response = self.http.get(card.url)
         except SourceError as exc:
@@ -396,15 +512,15 @@ class YouthallAdapter(SourceAdapter):
                 f"detail fetch failed, storing card data only: {card.url} ({exc})",
                 "warning",
             )
-            return _listing_from_card(card)
+            return _listing_from_card(card), False
         detail = parse_detail(response.text, str(response.url))
         if detail is None:
             self.log(
                 f"no JobPosting JSON-LD, storing card data only: {card.url}",
                 "warning",
             )
-            return _listing_from_card(card)
-        return _merge(card, detail)
+            return _listing_from_card(card), False
+        return _merge(card, detail), bool(detail.description)
 
 
 __all__ = [
@@ -412,9 +528,13 @@ __all__ = [
     "Card",
     "DetailData",
     "YouthallAdapter",
+    "domain_terms",
     "extract_contacts",
+    "has_unrelated_title",
     "html_to_text",
+    "is_relevant",
     "match_cities",
+    "next_page_url",
     "parse_city_map",
     "parse_detail",
     "parse_search_cards",

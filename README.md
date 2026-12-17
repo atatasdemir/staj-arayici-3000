@@ -177,6 +177,7 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 | `keywords`           | Search keywords (JSON array or `;`‑separated)                  | 6 makine mühendisliği stajı etc. |
 | `cities`             | Target cities (JSON array or `;`‑separated)                  | 6 İstanbul, Kocaeli, Bursa, İzmir, Sakarya, Ankara |
 | `sources.*`          | Per‑source enable/disable (youthall, kariyernet, linkedin disabled by ToS) | see config.yaml |
+| `max_workers`        | Sources scraped in parallel; `1` = one after another (env: `INTERNHUNT_MAX_WORKERS`) | `4` |
 | `reminders`          | Reminder entries (not currently shown in the UI)                       | 1 reminder |
 
 ### Environment-variable precedence

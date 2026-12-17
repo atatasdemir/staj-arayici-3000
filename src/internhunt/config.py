@@ -7,6 +7,7 @@ Environment variables (all optional):
     INTERNHUNT_HOST              str
     INTERNHUNT_PORT              int
     INTERNHUNT_DELAY_MIN / INTERNHUNT_DELAY_MAX   float seconds
+    INTERNHUNT_MAX_WORKERS       int >= 1; sources scraped in parallel (1 = sequential)
     INTERNHUNT_KEYWORDS / INTERNHUNT_CITIES       JSON array, or semicolon-separated values
     INTERNHUNT_AUTH_PASSWORD     single-user password (env-only; never stored in config.yaml)
     INTERNHUNT_SEED_DEMO_DATA    1/0/true/false
@@ -74,6 +75,7 @@ class Config:
     watchers: list[dict]
     seed_demo_data: bool
     config_path: Path | None = field(default=None)
+    max_workers: int = 4
 
     def to_public_dict(self) -> dict:
         """JSON-safe view for the API/UI: reveals only whether a password is set."""
@@ -86,6 +88,7 @@ class Config:
             "host": self.host,
             "port": self.port,
             "delay_seconds": {"min": self.delay_min, "max": self.delay_max},
+            "max_workers": self.max_workers,
             "auth_configured": bool(self.auth_password),
             "sources": self.sources,
             "youthside_slugs": self.youthside_slugs,
@@ -230,6 +233,7 @@ def load_config(path: Path | str | None = None) -> Config:
         raise ValueError("config.yaml: delay_seconds must be a mapping with min/max")
     delay_min = float(delay.get("min", cfg.delay_min))
     delay_max = float(delay.get("max", cfg.delay_max))
+    max_workers = int(data.get("max_workers", cfg.max_workers))
 
     sources = dict(DEFAULT_SOURCES)
     yaml_sources = data.get("sources")
@@ -253,6 +257,8 @@ def load_config(path: Path | str | None = None) -> Config:
         delay_min = value
     if (value := _env_float("INTERNHUNT_DELAY_MAX")) is not None:
         delay_max = value
+    if (value := _env_int("INTERNHUNT_MAX_WORKERS")) is not None:
+        max_workers = value
     if (value := _env_list("INTERNHUNT_KEYWORDS")) is not None:
         keywords = value
     if (value := _env_list("INTERNHUNT_CITIES")) is not None:
@@ -271,6 +277,8 @@ def load_config(path: Path | str | None = None) -> Config:
         raise ValueError("delay_seconds values must be >= 0")
     if delay_min > delay_max:
         raise ValueError(f"delay_seconds.min ({delay_min}) > delay_seconds.max ({delay_max})")
+    if max_workers < 1:
+        raise ValueError(f"max_workers must be >= 1, got {max_workers}")
 
     return replace(
         cfg,
@@ -283,6 +291,7 @@ def load_config(path: Path | str | None = None) -> Config:
         port=port,
         delay_min=delay_min,
         delay_max=delay_max,
+        max_workers=max_workers,
         sources=sources,
         youthside_slugs=youthside_slugs,
         watchers=list(watchers),

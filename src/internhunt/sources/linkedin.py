@@ -12,13 +12,16 @@ Site facts (verified during milestone 4):
 - This adapter uses ONLY public logged-out pages (`/jobs/search`, `/jobs/view/...`)
   with a normal browser UA and polite delays. It NEVER logs in, never automates
   an account, and never bypasses CAPTCHAs/auth walls.
-- LinkedIn may return 429/999 or an authwall/checkpoint page. In that case the
-  adapter raises a clear SourceError (recorded in scrape_sources/logs) so the
-  run degrades gracefully; the "add listing by URL" fallback can be used.
-- Detail pages: the FIRST HTTP 429/403/999 or authwall/checkpoint on a
-  `/jobs/view/` page stops all further detail fetches for that run (each retry
-  costs internal attempts, so hammering every card would only deepen the rate
-  limit). Remaining listings are built from the search card data alone.
+- Search queries are paced SEARCH_DELAY_SECONDS apart. The FIRST HTTP
+  429/403/999 (never retried) or authwall/checkpoint on a search stops all
+  further search queries and detail fetches for that run. Cards found before
+  that are kept (card data only, `skip_expiry` set); with no cards at all the
+  adapter raises a clear SourceError (recorded in scrape_sources/logs) and the
+  "add listing by URL" fallback can be used.
+- Detail pages: the FIRST HTTP 429/403/999 (never retried) or authwall/checkpoint
+  on a `/jobs/view/` page stops all further detail fetches for that run, so the
+  rate limit is not deepened. Remaining listings are built from the search card
+  data alone.
 
 Selectors/URL patterns (kept here, never guessed):
 - Search: https://www.linkedin.com/jobs/search?keywords=...&location=...&position=1&pageNum=0&trk=public_jobs_jobs-search-bar_search-submit
@@ -44,10 +47,22 @@ from html import unescape
 from urllib.parse import urlsplit, urlunsplit
 
 from internhunt.sources import base
-from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError
 
 BASE_URL = "https://www.linkedin.com"
 SEARCH_URL = f"{BASE_URL}/jobs/search"
+
+# Jittered pause (min, max seconds) before every search query after the first.
+# Search is what gets rate limited, so this is well above config delay_seconds.
+SEARCH_DELAY_SECONDS: tuple[float, float] = (4.0, 8.0)
+# Statuses that mean "stop asking": forbidden, rate limited, LinkedIn's bot block.
+BLOCK_STATUSES: frozenset[int] = frozenset({403, 429, 999})
+
+
+class LinkedInBlocked(SourceError):
+    """LinkedIn answered with an authwall/checkpoint page instead of content."""
+
+
 # Public logged-out search form params (observed on /jobs/search).
 # f_E=1 = "Internship" experience level filter, so the public endpoint only
 # returns internship postings (full-time roles are filtered server-side too;
@@ -125,6 +140,11 @@ _PHONE_RE = re.compile(
 _TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"[ \t\r\f\v]+")
 
+# Where LinkedIn redirects a logged-out visitor instead of serving the page.
+WALL_PATHS = ("/authwall/", "/checkpoint/", "/uas/login/", "/login/")
+# Markup that means we got what we asked for: a search result or a job description.
+_JOB_CONTENT_MARKERS = ("base-search-card__title", "show-more-less-html__markup")
+# Text that identifies a wall served in place of the page.
 AUTHWALL_MARKERS = (
     "authwall",
     "sign in to continue",
@@ -204,14 +224,26 @@ def linkedin_job_id(url: str) -> str | None:
 
 
 def is_authwall(html: str, final_url: str = "") -> bool:
-    hay = ((final_url or "") + "\n" + (html or "")[:20000]).lower()
-    return any(marker in hay for marker in AUTHWALL_MARKERS)
+    """Whether a response is a login/checkpoint wall instead of the requested page.
+
+    It is one if we were redirected to a wall path, or if the body has wall text
+    and no job content. Markers are never searched for in the URL, or in a page
+    with job content (which links to job URLs): slugs contain company names.
+    """
+    path = urlsplit(final_url or "").path.lower().rstrip("/") + "/"
+    if path.startswith(WALL_PATHS):
+        return True
+    body = html or ""
+    if any(marker in body for marker in _JOB_CONTENT_MARKERS):
+        return False
+    body = body[:20000].lower()
+    return any(marker in body for marker in AUTHWALL_MARKERS)
 
 
-def parse_search_cards(html: str) -> list[Card]:
+def parse_search_cards(html: str, final_url: str = "") -> list[Card]:
     """Parse public LinkedIn job search cards from a logged-out search page."""
-    if is_authwall(html):
-        raise SourceError(
+    if is_authwall(html, final_url):
+        raise LinkedInBlocked(
             "LinkedIn authwall/checkpoint page returned (login/CAPTCHA wall). "
             "No bypass is attempted; use add listing by URL later or try again."
         )
@@ -273,7 +305,7 @@ def _criteria_map(html: str) -> dict[str, str]:
 def parse_detail(html: str, page_url: str) -> Listing | None:
     """Parse a public LinkedIn job detail page into a Listing."""
     if is_authwall(html, page_url):
-        raise SourceError(
+        raise LinkedInBlocked(
             "LinkedIn authwall/checkpoint page returned (login/CAPTCHA wall). "
             "No bypass is attempted; use add listing by URL later or try again."
         )
@@ -381,23 +413,15 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     )
 
 
-# Markers that mean "LinkedIn is rate-limiting / walling us right now". Once one
-# of these shows up on a detail page, every further /jobs/view/ fetch in the same
-# run would hit the same wall (3 internal retries each), so we stop trying.
-_DETAIL_STOP_MARKERS = (
-    "http 429",
-    "http 403",
-    "http 999",
-    "authwall",
-    "checkpoint",
-    "sign in to continue",
-    "session_redirect",
-)
+def _is_block(exc: SourceError) -> bool:
+    """Whether LinkedIn is rate limiting or walling us. Trips both circuit breakers.
 
-
-def _is_rate_limit_or_authwall(message: str) -> bool:
-    low = (message or "").casefold()
-    return any(marker in low for marker in _DETAIL_STOP_MARKERS)
+    Decided by status code or a detected wall, never by the error message, which
+    contains the requested URL.
+    """
+    if isinstance(exc, HttpStatusError):
+        return exc.status_code in BLOCK_STATUSES
+    return isinstance(exc, LinkedInBlocked)
 
 
 # ----------------------------- post-filters ---------------------------------
@@ -531,9 +555,15 @@ def location_ok(location: str, cities: list[str]) -> bool:
 class LinkedInAdapter(SourceAdapter):
     id = "linkedin"
 
-    def __init__(self, http, log=None) -> None:
+    def __init__(
+        self,
+        http,
+        log=None,
+        search_delay: tuple[float, float] = SEARCH_DELAY_SECONDS,
+    ) -> None:
         super().__init__(http, log=log)
-        # Set once a detail fetch hits 429/authwall; then card-only for the run.
+        self.search_delay = search_delay
+        # Set once a search or detail fetch is blocked; then card-only for the run.
         self._details_blocked = False
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
@@ -551,27 +581,32 @@ class LinkedInAdapter(SourceAdapter):
                 pairs.append((keyword, ""))
 
         cards: dict[str, Card] = {}
-        blocked: list[str] = []
+        failures: list[str] = []
         self._details_blocked = False
-        for keyword, location in pairs:
+        self.skip_expiry = False
+        for index, (keyword, location) in enumerate(pairs):
             params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
             if location:
                 # Scope the configured city to Türkiye so the public search
                 # does not return US/foreign postings for the same keyword.
                 params.append(("location", build_location_param(location)))
             try:
-                response = self.http.get(SEARCH_URL, params=params)
+                response = self.http.get(
+                    SEARCH_URL,
+                    params=params,
+                    delay=self.search_delay if index else None,
+                    no_retry=BLOCK_STATUSES,
+                )
+                found = parse_search_cards(response.text, str(response.url))
             except SourceError as exc:
                 # Surface as clear block/error for this source; don't hide.
-                blocked.append(f"{keyword}/{location or 'any'}: {exc}")
+                failures.append(f"{keyword}/{location or 'any'}: {exc}")
                 self.log(f"search blocked/failed for {keyword!r} {location!r}: {exc}", "warning")
-                continue
-            html = response.text
-            try:
-                found = parse_search_cards(html)
-            except SourceError as exc:
-                blocked.append(f"{keyword}/{location or 'any'}: {exc}")
-                self.log(f"search blocked/failed for {keyword!r} {location!r}: {exc}", "warning")
+                if _is_block(exc):
+                    self._trip_search_breaker(
+                        exc, unsent=len(pairs) - index - 1, kept=len(cards)
+                    )
+                    break
                 continue
             fresh = 0
             for card in found:
@@ -583,13 +618,17 @@ class LinkedInAdapter(SourceAdapter):
                 "info",
             )
 
+        # A query that failed or was never sent says nothing about whether the
+        # listings only it would have found still exist.
+        self.skip_expiry = bool(failures)
+
         if not cards:
-            if blocked:
+            if failures:
                 raise SourceError(
                     "LinkedIn search blocked or unavailable (public/logged-out). "
                     "No login/CAPTCHA bypass is attempted. "
                     "Try again later or use 'Add listing by URL'. "
-                    f"First error: {blocked[0]}"
+                    f"First error: {failures[0]}"
                 )
             raise SourceError(
                 "0 results for every keyword/location - page structure changed, "
@@ -645,11 +684,25 @@ class LinkedInAdapter(SourceAdapter):
             )
         return listings
 
+    def _trip_search_breaker(self, exc: SourceError, *, unsent: int, kept: int) -> None:
+        """Stop talking to LinkedIn for the rest of the run, detail pages included."""
+        self._details_blocked = True
+        message = (
+            f"search circuit breaker tripped ({exc}); "
+            f"not sending the remaining {unsent} search query(s) this run"
+        )
+        if kept:
+            message += (
+                f". Keeping the {kept} card(s) already found, without detail pages; "
+                "existing LinkedIn listings will not be expired"
+            )
+        self.log(message, "warning")
+
     def _stop_details_if_blocked(self, exc: SourceError) -> None:
         """Remember a 429/authwall so the rest of the run uses card data only."""
         if self._details_blocked:
             return
-        if not _is_rate_limit_or_authwall(str(exc)):
+        if not _is_block(exc):
             return
         self._details_blocked = True
         self.log(
@@ -663,7 +716,7 @@ class LinkedInAdapter(SourceAdapter):
             # Already walled once this run - do not hammer /jobs/view/ again.
             return self._listing_from_card(card)
         try:
-            response = self.http.get(card.url)
+            response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:
             self.log(
                 f"detail fetch failed, storing card data only: {card.url} ({exc})",

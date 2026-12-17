@@ -107,6 +107,7 @@ class ConfigOut(BaseModel):
     host: str
     port: int
     delay_seconds: dict[str, float]
+    max_workers: int
     auth_configured: bool
     sources: dict[str, bool]
     youthside_slugs: list[str]

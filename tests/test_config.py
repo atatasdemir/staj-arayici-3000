@@ -121,6 +121,23 @@ def test_invalid_delay_range_raises(tmp_path: Path):
         load_config(path)
 
 
+def test_max_workers_default_yaml_and_env(tmp_path: Path, monkeypatch):
+    assert default_config().max_workers == 4
+    path = tmp_path / "config.yaml"
+    path.write_text("max_workers: 2\n", encoding="utf-8")
+    assert load_config(path).max_workers == 2
+    monkeypatch.setenv("INTERNHUNT_MAX_WORKERS", "1")
+    assert load_config(path).max_workers == 1
+
+
+@pytest.mark.parametrize("value", [0, -3])
+def test_max_workers_below_one_raises(tmp_path: Path, value: int):
+    path = tmp_path / "config.yaml"
+    path.write_text(f"max_workers: {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_workers must be >= 1"):
+        load_config(path)
+
+
 def test_public_dict_never_exposes_password():
     from dataclasses import replace
 

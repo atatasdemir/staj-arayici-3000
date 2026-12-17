@@ -1,9 +1,12 @@
 """SQLite layer: WAL mode, listings schema, scrape status/log tables.
 
 The web server and the scraper are separate processes sharing one database
-file. Every operation opens its own short-lived connection (FastAPI runs sync
-handlers in a worker thread, so a shared connection would hit sqlite3's
-check_same_thread guard). WAL + busy_timeout keeps concurrent access safe.
+file, and both use it from several threads (FastAPI's sync handlers; the
+scraper's per-source workers writing logs and page-watcher baselines). Every
+operation opens its own short-lived connection in the calling thread, so no
+connection is ever shared between threads. WAL lets readers run alongside the
+writer, and busy_timeout makes competing writers wait instead of failing with
+"database is locked".
 """
 
 from __future__ import annotations
@@ -198,13 +201,19 @@ class Database:
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
+        """A new connection owned by the calling thread; commits on exit.
+
+        Safe to call from any thread. Never pass the yielded connection to
+        another thread or cache it on a shared object.
+        """
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.db_path, timeout=10.0)
+        conn = sqlite3.connect(self.db_path, timeout=5.0)
         conn.row_factory = sqlite3.Row
         try:
+            # First, so the statements below also wait for locks held elsewhere.
+            conn.execute("PRAGMA busy_timeout=5000")
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("PRAGMA busy_timeout=5000")
             yield conn
             conn.commit()
         except BaseException:

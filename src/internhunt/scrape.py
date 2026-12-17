@@ -4,6 +4,10 @@
 scraping itself - it launches that CLI as a **separate subprocess**
 (`spawn_scrape_process`) and both sides share progress through SQLite.
 
+Sources are fetched in parallel (one worker thread each, up to
+`cfg.max_workers`); their listings and statuses are stored by the main thread
+as each one finishes.
+
 Guarantees (see AGENTS.md):
 
 - per-source isolation: one adapter's failure is recorded, never fatal;
@@ -21,6 +25,8 @@ import re
 import sqlite3
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from internhunt.config import Config, project_root
@@ -184,6 +190,57 @@ def expire_missing(
 # ----------------------------------------------------------------- engine run
 
 
+@dataclass(slots=True)
+class _SourceOutcome:
+    """What one source produced, handed back to the main thread to be stored."""
+
+    source_id: str
+    listings: list[Listing] = field(default_factory=list)
+    error: str = ""
+    skip_expiry: bool = False
+
+
+def _describe(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
+def _fetch_source(
+    source_id: str, adapter_cls: type, cfg: Config, db: Database, run_id: int
+) -> _SourceOutcome:
+    """Run one adapter, with its own HTTP client. Safe to call from a worker thread.
+
+    Writes only log lines (and, for the page watcher, its baselines): listings
+    and the source's final status are the caller's job. An adapter failure is
+    returned, not raised.
+    """
+    http = adapter = None
+    try:
+        extra_kwargs: dict = {}
+        if source_id == "youthside":
+            extra_kwargs["slugs"] = cfg.youthside_slugs
+        elif source_id == "pagewatcher":
+            extra_kwargs["watchers"] = cfg.watchers
+            extra_kwargs["db"] = db
+        http = HttpClient(cfg.delay_min, cfg.delay_max)
+        adapter = adapter_cls(
+            http,
+            log=lambda message, level="info": db.insert_scrape_log(
+                run_id, message, source=source_id, level=level
+            ),
+            **extra_kwargs,
+        )
+        listings = adapter.search(cfg.keywords, cfg.cities)
+        return _SourceOutcome(
+            source_id, listings, skip_expiry=getattr(adapter, "skip_expiry", False)
+        )
+    except Exception as exc:  # isolation: one bad source never kills the run
+        return _SourceOutcome(source_id, error=_describe(exc))
+    finally:
+        closable = adapter or http
+        if closable is not None:
+            closable.close()
+
+
 def run_scrape(
     cfg: Config,
     *,
@@ -231,69 +288,101 @@ def run_scrape(
 
     successful: set[str] = set()
     failed: set[str] = set()
-    inconclusive: set[str] = set()
+    skip_expiry: set[str] = set()
     seen_ids: set[int] = set()
+    found_by: dict[int, dict[str, list[Listing]]] = {}  # listing id -> source -> items
     attempted = 0
 
-    for source_id in targets:
-        adapter_cls = get_adapter_class(source_id)
-        if adapter_cls is None:
-            now = utcnow()
-            db.insert_scrape_source(
-                run_id, source_id, "skipped", started_at=now, finished_at=now
-            )
-            log(f"{source_id}: no adapter yet (later milestone)", "info", source_id)
-            print(f"[run #{run_id}] {source_id}: skipped (no adapter)")
-            continue
-
-        attempted += 1
+    def record_skipped(source_id: str) -> None:
+        now = utcnow()
         db.insert_scrape_source(
-            run_id, source_id, "running", started_at=utcnow()
+            run_id, source_id, "skipped", started_at=now, finished_at=now
         )
-        print(f"[run #{run_id}] {source_id}: running...")
-        adapter = None
-        try:
-            # Build adapter kwargs: some adapters need extra config params
-            extra_kwargs = {}
-            if source_id == "youthside":
-                extra_kwargs["slugs"] = cfg.youthside_slugs
-            elif source_id == "pagewatcher":
-                extra_kwargs["watchers"] = cfg.watchers
-                extra_kwargs["db"] = db
-            adapter = adapter_cls(
-                HttpClient(cfg.delay_min, cfg.delay_max),
-                log=lambda message, level="info", sid=source_id: db.insert_scrape_log(
-                    run_id, message, source=sid, level=level
-                ),
-                **extra_kwargs,
-            )
-            listings = adapter.search(cfg.keywords, cfg.cities)
-            if getattr(adapter, "inconclusive", False):
-                inconclusive.add(source_id)
-            for item in listings:
-                seen_ids.add(upsert_listing(db, item, source_id))
-        except Exception as exc:  # isolation: one bad source never kills the run
-            error_text = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+        log(f"{source_id}: no adapter yet (later milestone)", "info", source_id)
+        print(f"[run #{run_id}] {source_id}: skipped (no adapter)")
+
+    def record(outcome: _SourceOutcome) -> None:
+        """Store one finished source's listings and status. Main thread only."""
+        source_id, error = outcome.source_id, outcome.error
+        if not error:
+            try:
+                for item in outcome.listings:
+                    listing_id = upsert_listing(db, item, source_id)
+                    seen_ids.add(listing_id)
+                    by_source = found_by.setdefault(listing_id, {})
+                    by_source.setdefault(source_id, []).append(item)
+            except Exception as exc:
+                error = _describe(exc)
+        if error:
             db.update_scrape_source(
-                run_id, source_id, status="failed", error=error_text, finished_at=utcnow()
+                run_id, source_id, status="failed", error=error, finished_at=utcnow()
             )
             failed.add(source_id)
-            log(f"{source_id}: FAILED - {error_text}", "error", source_id)
-            print(f"[run #{run_id}] {source_id}: FAILED - {error_text}")
-        else:
+            log(f"{source_id}: FAILED - {error}", "error", source_id)
+            print(f"[run #{run_id}] {source_id}: FAILED - {error}")
+            return
+        count = len(outcome.listings)
+        db.update_scrape_source(
+            run_id, source_id, status="success", listings_found=count, finished_at=utcnow()
+        )
+        successful.add(source_id)
+        if outcome.skip_expiry:
+            skip_expiry.add(source_id)
+        log(f"{source_id}: {count} listing(s) stored", "info", source_id)
+        print(f"[run #{run_id}] {source_id}: {count} listing(s)")
+
+    if len(targets) > 1 and cfg.max_workers > 1:
+        # Adapter modules are imported here, before any worker thread exists.
+        runnable: dict[str, type] = {}
+        for source_id in targets:
+            adapter_cls = get_adapter_class(source_id)
+            if adapter_cls is None:
+                record_skipped(source_id)
+            else:
+                db.insert_scrape_source(run_id, source_id, "pending")
+                runnable[source_id] = adapter_cls
+        attempted = len(runnable)
+
+        def work(source_id: str) -> _SourceOutcome:
             db.update_scrape_source(
-                run_id,
-                source_id,
-                status="success",
-                listings_found=len(listings),
-                finished_at=utcnow(),
+                run_id, source_id, status="running", started_at=utcnow()
             )
-            successful.add(source_id)
-            log(f"{source_id}: {len(listings)} listing(s) stored", "info", source_id)
-            print(f"[run #{run_id}] {source_id}: {len(listings)} listing(s)")
+            print(f"[run #{run_id}] {source_id}: running...")
+            return _fetch_source(source_id, runnable[source_id], cfg, db, run_id)
+
+        pool = ThreadPoolExecutor(
+            max_workers=min(cfg.max_workers, len(targets)), thread_name_prefix="scrape"
+        )
+        try:
+            futures = {pool.submit(work, sid): sid for sid in runnable}
+            for future in as_completed(futures):
+                try:
+                    outcome = future.result()
+                except Exception as exc:  # e.g. the 'running' write or close() failed
+                    outcome = _SourceOutcome(futures[future], error=_describe(exc))
+                record(outcome)
         finally:
-            if adapter is not None:
-                adapter.close()
+            # If we are leaving early (Ctrl+C, a DB error), don't start queued sources.
+            pool.shutdown(cancel_futures=True)
+
+        # Sources were stored in the order they finished, and an upsert is
+        # last-writer-wins. Where several found the same listing, re-apply them
+        # in config order so its link and description don't depend on timing.
+        for by_source in found_by.values():
+            if len(by_source) > 1:
+                for source_id in targets:
+                    for item in by_source.get(source_id, ()):
+                        seen_ids.add(upsert_listing(db, item, source_id))
+    else:
+        for source_id in targets:
+            adapter_cls = get_adapter_class(source_id)
+            if adapter_cls is None:
+                record_skipped(source_id)
+                continue
+            attempted += 1
+            db.insert_scrape_source(run_id, source_id, "running", started_at=utcnow())
+            print(f"[run #{run_id}] {source_id}: running...")
+            record(_fetch_source(source_id, adapter_cls, cfg, db, run_id))
 
     if not targets:
         log("no enabled sources (config: sources)", "error")
@@ -301,7 +390,7 @@ def run_scrape(
     elif attempted == 0:
         log("no source had an adapter; nothing ran", "error")
 
-    expired_count = expire_missing(db, seen_ids, successful - inconclusive, started_at)
+    expired_count = expire_missing(db, seen_ids, successful - skip_expiry, started_at)
     if expired_count:
         log(
             f"{expired_count} listing(s) no longer found -> marked expired",

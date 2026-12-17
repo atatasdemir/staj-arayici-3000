@@ -7,6 +7,8 @@ spawn is faked - only the DB side effects are asserted.
 from __future__ import annotations
 
 import subprocess
+import threading
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -301,6 +303,251 @@ def test_run_scrape_rejects_finished_run_id(cfg):
     run_id = db.insert_scrape_run("manual", "success", utcnow(), utcnow())
     with pytest.raises(ValueError, match="not running"):
         run_scrape(cfg, run_id=run_id)
+
+
+# ------------------------------------------------------- concurrent execution
+
+
+def _adapter(search) -> type[SourceAdapter]:
+    """An adapter class whose search() is the given function."""
+    return type("StubAdapter", (SourceAdapter,), {"search": search})
+
+
+def _no_pool(*_args, **_kwargs):
+    raise AssertionError("a thread pool was created")
+
+
+def test_sources_run_concurrently(cfg, monkeypatch):
+    spans: dict[str, tuple[float, float]] = {}
+    threads: dict[str, threading.Thread] = {}
+    clients: dict[str, object] = {}
+
+    def sleeper(name: str) -> type[SourceAdapter]:
+        def search(self, keywords, locations):
+            started = time.perf_counter()
+            time.sleep(0.15)
+            spans[name] = (started, time.perf_counter())
+            threads[name] = threading.current_thread()
+            clients[name] = self.http._client
+            return [make_listing(title=f"{name} staj", url=f"https://example.com/{name}")]
+
+        return _adapter(search)
+
+    _patch_adapters(
+        monkeypatch, {"youthall": sleeper("youthall"), "kariyernet": sleeper("kariyernet")}
+    )
+
+    run = run_scrape(replace(cfg, max_workers=2))
+
+    assert run["status"] == "success"
+    (a_start, a_end), (b_start, b_end) = spans.values()
+    assert max(a_end, b_end) - min(a_start, b_start) < 0.25  # back to back is >= 0.30
+    assert max(a_start, b_start) < min(a_end, b_end)  # both were in flight at once
+    assert threads["youthall"] is not threads["kariyernet"]
+    assert threading.main_thread() not in threads.values()
+    assert clients["youthall"] is not clients["kariyernet"]  # no shared httpx.Client
+    assert Database(cfg.db_path).count_listings() == 2
+
+
+def test_max_workers_1_runs_sequentially_on_the_main_thread(cfg, monkeypatch):
+    events: list[tuple[str, str, threading.Thread]] = []
+
+    def tracked(name: str) -> type[SourceAdapter]:
+        def search(self, keywords, locations):
+            events.append((name, "start", threading.current_thread()))
+            time.sleep(0.05)
+            events.append((name, "end", threading.current_thread()))
+            return []
+
+        return _adapter(search)
+
+    _patch_adapters(
+        monkeypatch, {"youthall": tracked("youthall"), "kariyernet": tracked("kariyernet")}
+    )
+    monkeypatch.setattr(scrape_module, "ThreadPoolExecutor", _no_pool)
+
+    run = run_scrape(replace(cfg, max_workers=1))
+
+    assert run["status"] == "success"
+    main = threading.main_thread()
+    assert events == [
+        ("youthall", "start", main),
+        ("youthall", "end", main),
+        ("kariyernet", "start", main),
+        ("kariyernet", "end", main),
+    ]
+
+
+def test_single_target_does_not_spawn_a_pool(cfg, monkeypatch):
+    threads: list[threading.Thread] = []
+
+    def search(self, keywords, locations):
+        threads.append(threading.current_thread())
+        return []
+
+    _patch_adapters(monkeypatch, {"youthall": _adapter(search)})
+    monkeypatch.setattr(scrape_module, "ThreadPoolExecutor", _no_pool)
+
+    run = run_scrape(replace(cfg, max_workers=4), sources=["youthall"])
+
+    assert run["status"] == "success"
+    assert threads == [threading.main_thread()]
+
+
+def test_max_workers_caps_how_many_sources_run_at_once(cfg, monkeypatch):
+    lock = threading.Lock()
+    running = peak = 0
+
+    def search(self, keywords, locations):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.1)
+        with lock:
+            running -= 1
+        return []
+
+    ids = ["youthall", "kariyernet", "linkedin", "anbean", "eleman"]
+    _patch_adapters(monkeypatch, {sid: _adapter(search) for sid in ids})
+
+    run = run_scrape(replace(cfg, max_workers=2, sources=dict.fromkeys(ids, True)))
+
+    assert [row["status"] for row in run["sources"]] == ["success"] * 5
+    assert peak == 2
+
+
+def test_failing_source_does_not_affect_concurrent_siblings(cfg, monkeypatch):
+    lines = 60
+    healthy_ids = ["youthall", "linkedin", "eleman"]
+    all_running = threading.Barrier(4, timeout=10)
+    failed = threading.Event()
+
+    def broken(self, keywords, locations):
+        all_running.wait()
+        failed.set()
+        raise SourceError("HTTP 500 from stub")
+
+    def healthy(name: str) -> type[SourceAdapter]:
+        def search(self, keywords, locations):
+            all_running.wait()
+            assert failed.wait(10)  # do the work after the sibling has blown up
+            db = Database(cfg.db_path)
+            url = f"https://{name}.example/careers"
+            for i in range(lines):
+                self.log(f"{name} line {i}")
+                db.upsert_pagewatcher_state(url, "hash", str(i))
+                assert db.get_pagewatcher_state(url) == ("hash", str(i))
+            return [make_listing(title=f"{name} staj", url=f"https://example.com/{name}")]
+
+        return _adapter(search)
+
+    registry = {name: healthy(name) for name in healthy_ids}
+    registry["kariyernet"] = _adapter(broken)
+    _patch_adapters(monkeypatch, registry)
+
+    run = run_scrape(replace(cfg, max_workers=4, sources=dict.fromkeys(registry, True)))
+
+    assert run["status"] == "partial"
+    rows = {row["source"]: row for row in run["sources"]}
+    assert rows["kariyernet"]["status"] == "failed"
+    assert "HTTP 500 from stub" in rows["kariyernet"]["error"]
+    for name in healthy_ids:
+        assert rows[name]["status"] == "success", rows[name]["error"]
+        assert rows[name]["listings_found"] == 1
+        written = [log for log in run["logs"] if log["message"].startswith(f"{name} line ")]
+        assert len(written) == lines
+        assert {log["source"] for log in written} == {name}
+    assert not any("locked" in log["message"] for log in run["logs"])
+    assert Database(cfg.db_path).count_listings() == 3
+
+
+def test_each_source_is_stored_as_soon_as_it_finishes(cfg, monkeypatch):
+    """/scrape polls the DB: a fast source must show up while a slow one still runs."""
+    seen: dict = {}
+
+    def fast(self, keywords, locations):
+        return [make_listing()]
+
+    def slow(self, keywords, locations):
+        db = Database(cfg.db_path)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            rows = db.list_scrape_runs(limit=1)[0]["sources"]
+            statuses = {row["source"]: (row["status"], row["listings_found"]) for row in rows}
+            if statuses["youthall"][0] == "success":
+                seen["statuses"] = statuses
+                seen["listings"] = db.count_listings()
+                break
+            time.sleep(0.02)
+        return []
+
+    _patch_adapters(monkeypatch, {"youthall": _adapter(fast), "kariyernet": _adapter(slow)})
+
+    run_scrape(replace(cfg, max_workers=2))
+
+    assert seen == {
+        "statuses": {"youthall": ("success", 1), "kariyernet": ("running", 0)},
+        "listings": 1,
+    }
+
+
+@pytest.mark.parametrize("max_workers", [1, 2])
+def test_listing_found_by_two_sources_merges_the_same_way_whoever_finishes_last(
+    cfg, monkeypatch, max_workers
+):
+    def source(site: str, seconds: float) -> type[SourceAdapter]:
+        def search(self, keywords, locations):
+            time.sleep(seconds)
+            return [make_listing(url=f"https://{site}.example/ilan", description=f"from {site}")]
+
+        return _adapter(search)
+
+    # youthall is first in config order but, when run in parallel, finishes last.
+    _patch_adapters(
+        monkeypatch, {"youthall": source("youthall", 0.3), "kariyernet": source("kariyernet", 0)}
+    )
+
+    run_scrape(replace(cfg, max_workers=max_workers))
+
+    [listing] = Database(cfg.db_path).list_listings()
+    assert set(listing["sources"]) == {"youthall", "kariyernet"}
+    assert listing["url"] == "https://kariyernet.example/ilan"
+    assert listing["description"] == "from kariyernet"
+
+
+def test_expiry_runs_after_all_sources_finish_and_honours_skip_expiry(
+    cfg, db: Database, monkeypatch
+):
+    partial_id = _seed_listing(db, "unsearched", sources=["youthall"])
+    gone_id = _seed_listing(db, "gone", sources=["kariyernet"])
+    while_still_running: list[str] = []
+
+    def complete_and_fast(self, keywords, locations):
+        return []
+
+    def partial_and_slow(self, keywords, locations):
+        self.skip_expiry = True
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            rows = db.list_scrape_runs(limit=1)[0]["sources"]
+            if any(r["source"] == "kariyernet" and r["status"] == "success" for r in rows):
+                while_still_running.append(db.get_listing(gone_id)["status"])
+                break
+            time.sleep(0.02)
+        return []
+
+    _patch_adapters(
+        monkeypatch,
+        {"youthall": _adapter(partial_and_slow), "kariyernet": _adapter(complete_and_fast)},
+    )
+
+    run = run_scrape(replace(cfg, max_workers=2))
+
+    assert run["status"] == "success"
+    assert while_still_running == ["new"]  # nothing expired while a source was out
+    assert db.get_listing(gone_id)["status"] == "expired"
+    assert db.get_listing(partial_id)["status"] == "new"  # flag came back from the worker
 
 
 # --------------------------------------------------- subprocess integration
