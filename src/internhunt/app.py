@@ -8,7 +8,6 @@ and streams progress by re-reading SQLite rows.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 from urllib.parse import urlencode
 import os
 
@@ -19,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 
 from internhunt import fake
 from internhunt.api import api_router
-from internhunt.config import Config, load_config
+from internhunt.config import Config, assets_dir, load_config
 from internhunt.db import (
     STATUSES,
     STATUS_LABELS,
@@ -49,8 +48,6 @@ from internhunt.security import (
 )
 from internhunt.sources import ADAPTERS
 
-
-PACKAGE_DIR = Path(__file__).resolve().parent
 
 SORT_LABELS: dict[str, str] = {
     "first_seen": "İlk görülme",
@@ -166,10 +163,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.config = cfg
     app.state.db = Database(cfg.db_path)
 
-    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
+    assets = assets_dir()
+    app.mount("/static", StaticFiles(directory=assets / "static"), name="static")
     app.include_router(api_router)
 
-    templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
+    templates = Jinja2Templates(directory=assets / "templates")
     templates.env.globals.update(
         status_labels=STATUS_LABELS,
         source_labels=SOURCE_LABELS,
@@ -189,7 +187,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         """Serve PWA manifest.webmanifest."""
         import json
         from fastapi.responses import JSONResponse
-        with open("src/internhunt/templates/manifest.webmanifest", "r", encoding="utf-8") as f:
+        with open(assets / "templates" / "manifest.webmanifest", "r", encoding="utf-8") as f:
             data = json.load(f)
         return JSONResponse(content=data, media_type="application/manifest+json")
 
@@ -197,7 +195,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     def service_worker(request: Request) -> HTMLResponse:
         """Serve service worker JavaScript."""
         from fastapi.responses import HTMLResponse
-        with open("src/internhunt/templates/sw.js", "r", encoding="utf-8") as f:
+        with open(assets / "templates" / "sw.js", "r", encoding="utf-8") as f:
             content = f.read()
         return HTMLResponse(content=content, media_type="application/javascript")
 

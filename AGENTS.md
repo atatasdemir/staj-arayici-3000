@@ -16,6 +16,7 @@ uv run python -m internhunt scrape       # run enabled source adapters (the sing
 uv run python -m internhunt scrape --source youthall   # one source, overrides config enablement
 uv run python -m internhunt seed-demo    # insert demo data into an EMPTY db (development only)
 uv build                                 # wheel/sdist — templates/static ship inside the package
+.\scripts\build_exe.ps1                  # PyInstaller onefile -> dist\internhunt.exe (`build` dependency group)
 ```
 
 - Scrape exit codes: `0` success, `1` partial (some source failed), `2` failed/bad usage.
@@ -53,6 +54,9 @@ uv build                                 # wheel/sdist — templates/static ship
 ```
 .
 ├── config.yaml              # committed defaults, no secrets
+├── config.example.yaml      # bundled into the .exe, copied beside it as config.yaml on first run
+├── internhunt.spec          # PyInstaller onefile spec
+├── scripts/                 # build_exe.ps1 + pyinstaller_entry.py, register_task.ps1
 ├── pyproject.toml, uv.lock  # uv-managed; deps + pytest config
 ├── .gitattributes           # forces LF everywhere (.bat/.cmd -> CRLF)
 ├── data/                    # SQLite DB (gitignored, created on first run)
@@ -149,6 +153,13 @@ A live DB inspection showed two sources flooding the DB with irrelevant listings
 - **LinkedIn post-filters run twice** (on card data before any detail fetch, then on the merged listing): `has_internship_signal()` requires an internship word in the **title** (drops `Tesis Müdürü`, `Parts Production Manager`, …) and `location_ok()` keeps only configured cities / country-level TR / `Uzaktan, Türkiye` — a foreign country name anywhere in the location (`Birleşik Devletler`, `United States`, `Almanya`, …) rejects outright, whatever the config. Cards parsed but all filtered → empty list + warning (not an error), with separate drop counts logged.
 - **Live re-check**: LinkedIn stayed 429-walled from this environment (clear `SourceError`, no bypass), so `f_E`/location scoping are verified via MockTransport; eleman GET-form behavior was verified live with one polite request per URL. Diagnostics are throwaway scripts — delete them before finishing.
 
+## Portable .exe gotchas (verified on a real build, Dec 2026)
+
+- **Three different directories when frozen**: shipped read-only files are under `sys._MEIPASS/internhunt` (`assets_dir()`), `config.yaml` and `data/` live beside the .exe (`runtime_dir()`), and the CWD can be anything. Never open a shipped file via `__file__` or a relative path. Unfrozen, `runtime_dir()` is the CWD if it has a `config.yaml`, else the project root.
+- **Adapters are imported by name**, so PyInstaller's import scan misses them; `internhunt.spec` adds every `sources/*.py` as a hidden import. Any other string-based import needs the same treatment, and it only fails in the built .exe.
+- **The scrape child is `[exe, "scrape", ...]` with `PYINSTALLER_RESET_ENVIRONMENT=1`**: there is no `-m`, and without the reset a onefile child runs out of the server's unpacked temp folder, which is deleted when the server exits, even mid-scrape.
+- **`config.example.yaml` is what a fresh .exe starts with**: its `sources` must equal `DEFAULT_SOURCES` (tested). Never bundle the working `config.yaml`, which may have ToS-restricted sources enabled.
+
 ## Sources
 
 | Adapter (M2+) | Notes |
@@ -185,7 +196,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
 - Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); kariyer.net fixtures live in `tests/fixtures/kariyernet_*.html` (search cards, detail pages, empty state); youthside fixtures are the real redesigned talentpickup pages (`youthside_search.html`, `youthside_detail.html`). `httpx.MockTransport` simulates the network in adapter tests (including pagination, country-level location, and the LinkedIn detail circuit-breaker).
-- Current suite: **405 tests** (`uv run pytest -q`).
+- Current suite: **431 tests** (`uv run pytest -q`).
 
 ## Milestones (stop after each, let the user review)
 

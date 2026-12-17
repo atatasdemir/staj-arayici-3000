@@ -1,0 +1,101 @@
+# InternHunt configuration. internhunt.exe copies this file next to itself as
+# config.yaml on first run; edit that copy and restart the app.
+# Precedence: built-in defaults -> config.yaml -> INTERNHUNT_* environment variables.
+# The auth password is env-only: INTERNHUNT_AUTH_PASSWORD.
+
+keywords:
+  - makine mühendisliği stajı
+  - mechanical engineering intern
+  - staj
+  - otomotiv staj
+  - üretim mühendisliği staj
+  - tasarım mühendisliği staj
+
+cities:
+  - İstanbul
+  - Kocaeli
+  - Bursa
+  - İzmir
+  - Sakarya
+  - Ankara
+
+# Relative paths resolve against the folder containing internhunt.exe.
+db_path: data/internhunt.db
+
+# On web app start: scrape automatically when the last successful run is older.
+catch_up_hours: 20
+
+host: 127.0.0.1
+port: 8000
+
+# Randomized delay between page requests inside one scrape run (seconds).
+delay_seconds:
+  min: 1.5
+  max: 4.0
+
+# How many sources are scraped at the same time. 1 = one after another.
+max_workers: 4
+
+# Sources enabled for scheduled/web scrape runs. The ones that are off have terms
+# or robots.txt rules that forbid scraping, or terms that could not be verified:
+#   youthall   - user agreement prohibits scraping
+#   kariyernet - terms could not be read, site blocks automated requests
+#   linkedin   - robots.txt and user agreement prohibit scraping
+#   anbean     - terms could not be verified
+#   kampusum   - robots.txt content-signal restrictions, terms not fully verified
+#   eleman     - terms could not be verified
+# Check a site's terms yourself before turning it on.
+sources:
+  youthall: false
+  kariyernet: false
+  linkedin: false
+  anbean: false
+  kampusum: false
+  eleman: false
+  youthside: true
+  pagewatcher: true
+
+# Youthside/talentpickup company slugs (https://talentpickup.co/<slug>/ilanlar).
+youthside_slugs:
+  - anadolu-isuzu
+
+# Career pages to watch for changes: {name, url, optional css_selector}.
+watchers:
+  - name: Ford Otosan
+    url: https://fordotosan.onenewone.com/
+  - name: Mercedes-Benz Türk
+    url: https://careers.mercedesbenzturk.com.tr/content/Staj-Programlari/?locale=tr_TR
+  - name: TOFAŞ
+    url: https://kariyer.tofas.com.tr/
+  - name: Oyak Renault
+    url: https://www.oyak-renault.com/kariyer-firsatlari
+  - name: TUSAŞ
+    url: https://kariyer.tusas.com/sky
+  - name: ASELSAN
+    url: https://www.aselsan.com/tr/ayetenekyazstaji
+  - name: Roketsan
+    url: https://kariyer.roketsan.com.tr/
+  - name: Baykar
+    url: https://kariyer.baykartech.com/tr/staj/
+  - name: Tüpraş
+    url: https://www.tupras.com.tr/tr/nextremers
+  - name: Brisa
+    url: https://www.brisa.com.tr/brisali-olmak/is-firsatlari/staj-ilanlarimiz/
+  - name: Kordsa
+    url: https://kordsa.com/tr/kariyer
+  - name: Otokar
+    url: https://www.otokar.com.tr/insan-kaynaklari-kariyer/aramiza-katilin
+  - name: FNSS
+    url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
+  - name: TürkTraktör
+    url: https://www.turktraktor.com.tr/insan-ve-kultur/test-drive
+  - name: Karsan
+    url: https://www.karsan.com/tr/kurumsal/kariyer/staj-ve-is-basvurusu
+
+reminders:
+  - name: Ulusal Staj Programı
+    url: https://ulusalstajprogrami.iskur.gov.tr
+    note: Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.
+
+# Insert demo listings + scrape history when the database file is first created.
+seed_demo_data: false

@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from internhunt.config import Config, project_root
+from internhunt.config import Config, is_frozen, runtime_dir
 from internhunt.db import Database, make_dedupe_key, utcnow
 from internhunt.sources import SOURCE_LABELS, get_adapter_class
 from internhunt.sources.base import HttpClient, Listing
@@ -418,27 +418,27 @@ def run_scrape(
 
 
 def spawn_scrape_process(run_id: int, triggered_by: str = "manual") -> int:
-    """Launch `python -m internhunt scrape` as a separate OS process.
+    """Launch the `scrape` CLI command as a separate OS process.
 
     Scraping (and any future Playwright use) must never run inside the web
     server process. stdout/stderr go to DEVNULL: progress lives in SQLite.
     """
-    command = [
-        sys.executable,
-        "-m",
-        "internhunt",
-        "scrape",
-        "--run-id",
-        str(run_id),
-        "--triggered-by",
-        triggered_by,
-    ]
+    env = os.environ.copy()
+    if is_frozen():
+        # sys.executable is internhunt.exe itself: there is no `-m`. Without the
+        # reset, a onefile child runs out of this process's unpacked temp folder,
+        # which is deleted when the server exits - even mid-scrape.
+        command = [sys.executable, "scrape"]
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    else:
+        command = [sys.executable, "-m", "internhunt", "scrape"]
+    command += ["--run-id", str(run_id), "--triggered-by", triggered_by]
     kwargs: dict = {
-        "cwd": str(project_root()),
+        "cwd": str(runtime_dir()),
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
-        "env": os.environ.copy(),
+        "env": env,
     }
     if os.name == "nt":
         # Do not flash a console window on Windows.

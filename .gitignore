@@ -19,6 +19,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 dist/
+build/
 
 # Editors / OS
 .vscode/

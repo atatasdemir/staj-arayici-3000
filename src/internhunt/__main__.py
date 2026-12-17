@@ -1,6 +1,7 @@
 """Command line entry point: `python -m internhunt [serve|scrape|seed-demo]`.
 
-- `serve`   run the web UI + JSON API (default when no command is given).
+- `serve`   run the web UI + JSON API (default when no command is given; the
+             frozen .exe also opens a browser in that case, unless --no-browser).
 - `scrape`  THE single scraping entry point; the web "Scrape now" button
              launches this command as a separate subprocess and watches SQLite.
 - `seed-demo`  manually insert the milestone-1 demo data (development only;
@@ -10,7 +11,11 @@
 from __future__ import annotations
 
 import argparse
+import socket
 import sys
+import threading
+import time
+import webbrowser
 
 
 def _reconfigure_streams() -> None:
@@ -23,11 +28,36 @@ def _reconfigure_streams() -> None:
             pass
 
 
+def _wait_and_open_browser(port: int, timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+        except OSError:
+            time.sleep(0.2)
+        else:
+            webbrowser.open(f"http://127.0.0.1:{port}")
+            return
+
+
+def _open_browser_when_ready(port: int) -> None:
+    # uvicorn.run() blocks and only binds the port once it is inside, so wait
+    # for the port in the background.
+    threading.Thread(target=_wait_and_open_browser, args=(port,), daemon=True).start()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="internhunt",
         description="InternHunt - personal internship finder",
     )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="do not open a browser when the .exe is started without a command",
+    )
+    # No command means `serve`, which reads these.
+    parser.set_defaults(host=None, port=None)
     subparsers = parser.add_subparsers(dest="command")
 
     serve = subparsers.add_parser(
@@ -148,6 +178,10 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
+    from internhunt.config import ensure_config_file, is_frozen, load_config
+
+    ensure_config_file()
+
     if args.command == "scrape":
         sys.exit(cmd_scrape(args))
     if args.command == "seed-demo":
@@ -160,7 +194,6 @@ def main() -> None:
         parser.error(f"unknown command: {args.command}")
 
     from internhunt.app import create_app
-    from internhunt.config import load_config
 
     cfg = load_config()
     host = args.host or cfg.host
@@ -169,6 +202,8 @@ def main() -> None:
     import uvicorn
 
     print(f"InternHunt -> http://{host}:{port}  (API docs: http://{host}:{port}/docs)")
+    if is_frozen() and args.command is None and not args.no_browser:
+        _open_browser_when_ready(port)
     uvicorn.run(create_app(cfg), host=host, port=port)
 
 

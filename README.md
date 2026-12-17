@@ -64,6 +64,30 @@ To manually trigger a scrape from the UI, click **Şimdi tara** on the *Tarama* 
 
 ---
 
+## 💾 Portable `.exe` (Windows)
+
+Build a single `internhunt.exe` that runs without Python or uv installed:
+
+```powershell
+.\scripts\build_exe.ps1
+
+# or directly:
+uv run --group build pyinstaller internhunt.spec --noconfirm --clean
+```
+
+The result is `dist\internhunt.exe`. Copy it into any folder you can write to and double-click it: it starts the server and opens the UI in your browser. Close the console window to stop it.
+
+On first run it creates `config.yaml` (from `config.example.yaml`) and `data\internhunt.db` next to the `.exe`. To bring over an existing setup, copy your `config.yaml` and `data\` folder next to it.
+
+```powershell
+.\internhunt.exe                      # web UI + open the browser
+.\internhunt.exe --no-browser         # web UI only
+.\internhunt.exe serve --port 9000    # web UI on another port
+.\internhunt.exe scrape               # one scrape run, no UI
+```
+
+---
+
 ## 🐳 Container / Podman & Docker
 
 ### Docker run

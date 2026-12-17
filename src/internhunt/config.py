@@ -1,8 +1,8 @@
 """Configuration loading: built-in defaults -> config.yaml -> INTERNHUNT_* env vars.
 
 Environment variables (all optional):
-    INTERNHUNT_CONFIG            path to the YAML file (default: <project root>/config.yaml)
-    INTERNHUNT_DB_PATH           SQLite file path; relative paths resolve to the project root
+    INTERNHUNT_CONFIG            path to the YAML file (default: <runtime_dir()>/config.yaml)
+    INTERNHUNT_DB_PATH           SQLite file path; relative paths resolve to runtime_dir()
     INTERNHUNT_CATCH_UP_HOURS    int
     INTERNHUNT_HOST              str
     INTERNHUNT_PORT              int
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -46,16 +47,58 @@ DEFAULT_REMINDERS: list[dict[str, str]] = [
 ]
 
 
-def project_root() -> Path:
-    """The directory containing pyproject.toml (falls back to the current directory).
+def is_frozen() -> bool:
+    """True when running as the PyInstaller-built executable."""
+    return getattr(sys, "frozen", False)
 
-    Used to resolve config.yaml and relative DB paths so the app behaves the
-    same no matter which directory it is launched from.
-    """
+
+def assets_dir() -> Path:
+    """Directory holding the read-only files shipped with the app (templates/, static/)."""
+    if is_frozen():
+        return Path(sys._MEIPASS) / "internhunt"
+    return PACKAGE_DIR
+
+
+def project_root() -> Path:
+    """The directory containing pyproject.toml (falls back to the current directory)."""
     for parent in PACKAGE_DIR.parents:
         if (parent / "pyproject.toml").is_file():
             return parent
     return Path.cwd()
+
+
+def runtime_dir() -> Path:
+    """Base directory for config.yaml, data/ and relative DB paths.
+
+    Frozen: the folder containing the .exe, whatever the working directory.
+    Unfrozen: the working directory if it has a config.yaml, else the project
+    root - so running from a subfolder or from cron still finds the same database.
+    """
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    cwd = Path.cwd()
+    if (cwd / "config.yaml").is_file():
+        return cwd
+    return project_root()
+
+
+def ensure_config_file() -> None:
+    """Frozen only: put the bundled default config.yaml next to the .exe if there is none."""
+    if not is_frozen() or _env("INTERNHUNT_CONFIG"):
+        return
+    target = runtime_dir() / "config.yaml"
+    if target.exists():
+        return
+    try:
+        content = (assets_dir() / "config.example.yaml").read_bytes()
+        with target.open("xb") as file:
+            file.write(content)
+    except FileExistsError:
+        pass  # another instance created it first
+    except OSError as exc:
+        print(f"warning: could not create {target}, using built-in defaults ({exc})")
+    else:
+        print(f"Created {target}")
 
 
 @dataclass(frozen=True)
@@ -108,7 +151,7 @@ def default_config() -> Config:
         keywords=list(DEFAULT_KEYWORDS),
         cities=list(DEFAULT_CITIES),
         reminders=[dict(r) for r in DEFAULT_REMINDERS],
-        db_path=project_root() / "data" / "internhunt.db",
+        db_path=runtime_dir() / "data" / "internhunt.db",
         catch_up_hours=20,
         host="127.0.0.1",
         port=8000,
@@ -180,7 +223,7 @@ def _str_list(value, fallback: list[str]) -> list[str]:
 def _resolve_path(raw: str | Path) -> Path:
     path = Path(raw).expanduser()
     if not path.is_absolute():
-        path = project_root() / path
+        path = runtime_dir() / path
     return path
 
 
@@ -195,7 +238,7 @@ def load_config(path: Path | str | None = None) -> Config:
         if env_path:
             path = Path(env_path).expanduser()
         else:
-            candidate = project_root() / "config.yaml"
+            candidate = runtime_dir() / "config.yaml"
             path = candidate if candidate.is_file() else None
     else:
         path = Path(path)
