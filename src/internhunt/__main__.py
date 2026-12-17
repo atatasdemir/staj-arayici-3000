@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import webbrowser
+from dataclasses import replace
 
 
 def _reconfigure_streams() -> None:
@@ -198,13 +199,18 @@ def main() -> None:
     cfg = load_config()
     host = args.host or cfg.host
     port = args.port or cfg.port
+    # --host/--port are the top precedence layer, so the app has to be built from
+    # them: its safety check must judge the address that will really be bound.
+    # Building it first also means a refused start prints nothing but the reason.
+    app = create_app(replace(cfg, host=host, port=port))
 
     import uvicorn
 
-    print(f"InternHunt -> http://{host}:{port}  (API docs: http://{host}:{port}/docs)")
+    auth = "password required" if cfg.auth_password else "no password"
+    print(f"InternHunt -> http://{host}:{port}  ({auth}; API docs: http://{host}:{port}/docs)")
     if is_frozen() and args.command is None and not args.no_browser:
         _open_browser_when_ready(port)
-    uvicorn.run(create_app(cfg), host=host, port=port)
+    uvicorn.run(app, host=host, port=port)
 
 
 if __name__ == "__main__":

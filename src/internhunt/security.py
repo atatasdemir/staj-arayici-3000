@@ -1,155 +1,140 @@
-"""Simple single-user password auth for InternHut.
+"""Single-user password gate and the bind-address guard.
 
-- Password is read from the env var ``INTERNHUNT_AUTH_PASSWORD`` (or
-  ``auth_password`` in config.yaml).
-- If the env var / config setting is set, every HTTP request to the API
-  (``/api/*``) and the web UI must include a valid session cookie
-  (``session_token``) or form field ``password``.
-- A HMAC-signed cookie carries the username; the secret key is
-  derived from the password so no separate secret file is needed.
-- A hard startup guard: if the FastAPI app is told to bind to an address
-  other than ``127.0.0.1`` / ``localhost`` / ``::1``, it will refuse to
-  start unless ``auth_password`` is configured.
+The password is `Config.auth_password`, which `load_config()` reads from the
+INTERNHUNT_AUTH_PASSWORD environment variable only (config.yaml is never
+consulted, so the secret cannot end up in a committed file).
+
+With a password set, `BasicAuthMiddleware` puts HTTP Basic Auth in front of the
+whole app: UI pages, `/api/*`, `/docs`, `/openapi.json` - and unknown paths too,
+so a 401 never reveals whether a URL exists. Any username is accepted; only the
+password is checked.
+
+Open access (no password) is only allowed on a loopback address:
+`check_bind_address()` refuses to build an app that would listen anywhere else.
 """
 
+from __future__ import annotations
+
+import base64
 import hashlib
-import hmac
-import time
-from typing import Optional
+import ipaddress
+import secrets
 
-from fastapi import Request
-from urllib.parse import urlparse
+from starlette.datastructures import Headers
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.websockets import WebSocketClose
 
-# ---------------------------------------------------------------------------
-# Password / cookie helpers
-# ---------------------------------------------------------------------------
+# The only paths served without credentials. None of them carries personal data
+# (vendored CSS/JS and icons, the service worker script, the PWA manifest), and
+# browsers fetch the manifest and its icons *without* credentials, so protecting
+# them would make the app impossible to install while a password is set.
+EXEMPT_PATHS: frozenset[str] = frozenset({"/sw.js", "/manifest.webmanifest"})
+EXEMPT_PREFIXES: tuple[str, ...] = ("/static/",)
 
-_PASSWORD: Optional[str] = None
-"""Password as read from env / config.  None means auth is off."""
-
-_COOKIE_NAME = "session_token"
-"""Cookie name that carries the signed identity."""
-
-
-def _derive_key(password: str) -> bytes:
-    """Derive a signing key from the user‑chosen password."""
-    return hashlib.sha256(password.encode("utf-8")).digest()
+CHALLENGE = 'Basic realm="InternHunt", charset="UTF-8"'
 
 
-def init(password: str) -> None:
-    """Call once at startup to initialise the global password state."""
-    global _PASSWORD
-    _PASSWORD = password
+def is_exempt(path: str) -> bool:
+    """Whether a request path is served without the password."""
+    return path in EXEMPT_PATHS or path.startswith(EXEMPT_PREFIXES)
 
 
-def is_enabled() -> bool:
-    """Return True when a password has been configured."""
-    return _PASSWORD is not None
+# ------------------------------------------------------------- bind address
 
 
-def password_matches(p: str) -> bool:
-    """Compare a plain‑text password guess against the stored one."""
-    return hmac.compare_digest(_derive_key(p), _derive_key(_PASSWORD))
+def is_loopback_host(host: str | None) -> bool:
+    """True for `localhost` and loopback IPs (127.0.0.0/8, ::1).
 
-
-def check_bind_address(host: str | None) -> None:
-    """Refuse to start if binding to a non‑local address without auth.
-
-    - Non‑local host + no password configured    -> SystemExit
-    - Non‑local host + password configured        -> OK (auth enforced via middleware)
-    - Local host (127.0.0.1/localhost/::1)       -> OK (auth optional)
+    Everything else - 0.0.0.0, ::, LAN addresses, other hostnames, an empty
+    host - counts as reachable from other machines.
     """
-    host_clean = host.split(":")[0].lower() if host else ""
-    loopbacks = {"127.0.0.1", "localhost", "::1"}
-    is_loopback = host_clean in loopbacks
-    auth_enabled = is_enabled()
-
-    # If non‑local (not 127.0.0.1/localhost/::1) and no password configured
-    # -> refuse to start
-    if not is_loopback and not auth_enabled:
-        raise SystemExit(
-            "Refusing to start: binding to a non-local address requires "
-            "password‑based authentication. Set INTERNHUNT_AUTH_PASSWORD "
-            "or auth_password in config.yaml."
-        )
-
-
-def _make_cookie(username: str, max_age: int = 60 * 60 * 24 * 30) -> str:
-    """Create a signed cookie value ``auth|timestamp``."""
-    payload = f"auth|{int(time.time())}"
-    sig = hmac.new(_derive_key(_PASSWORD), payload.encode(), hashlib.sha256).hexdigest()
-    return f"{payload}|{sig}"
-
-
-def _verify_cookie(cookie_val: str) -> Optional[str]:
-    """Verify a cookie value and return the username if valid, else None."""
-    if not cookie_val:
-        return None
-    parts = cookie_val.split("|")
-    if len(parts) != 3:
-        return None
-    auth_marker, timestamp_str, sig = parts
-    if auth_marker != "auth":
-        return None
+    name = (host or "").strip().strip("[]").lower()
+    if name == "localhost":
+        return True
     try:
-        ts = int(timestamp_str)
+        return ipaddress.ip_address(name).is_loopback
     except ValueError:
-        return None
-    # Cookie expires after 30 days
-    if time.time() - ts > 60 * 60 * 24 * 30:
-        return None
-    expected_sig = hmac.new(
-        _derive_key(_PASSWORD), f"auth|{timestamp_str}".encode(), hashlib.sha256
-    ).hexdigest()
-    if not hmac.compare_digest(sig, expected_sig):
-        return None
-    return "authenticated_user"
+        return False
 
 
-def get_current_user(request: Request) -> Optional[str]:
-    """Extract the authenticated username from request cookie or form data."""
-    # 1) Check cookie first (works for any method)
-    cookie = request.cookies.get(_COOKIE_NAME)
-    user = _verify_cookie(cookie)
-    if user:
-        return user
-    # 2) Check form field (for POST login only)
-    if request.method == "POST":
-        form = request.form
-        form_password = form.get("password") if form else None
-    else:
-        form_password = None
-    if form_password and password_matches(form_password):
-        # login creates a cookie on the response; here we just return the name
-        return form_password  # caller should set cookie via response
-    return None
+def check_bind_address(host: str | None, password: str | None) -> None:
+    """Refuse (SystemExit) to serve beyond this machine without a password.
 
-
-def login_response(response, username: str) -> None:
-    """Set the authenticated cookie on the given response object."""
-    response.set_cookie(
-        key=_COOKIE_NAME,
-        value=_make_cookie(username),
-        httponly=True,
-        samesite="Lax",
-        max_age=60 * 60 * 24 * 30,
+    `host` must be the address the server will really bind: the `--host` flag
+    when given, otherwise the configured host.
+    """
+    if password or is_loopback_host(host):
+        return
+    raise SystemExit(
+        f"Refusing to start: {host or '(empty host)'!r} is not a loopback address "
+        "and no password is set, so anyone who can reach it could read and change "
+        "your listings and notes. Set the INTERNHUNT_AUTH_PASSWORD environment "
+        "variable (it is read from the environment only, not from config.yaml), "
+        "or bind to 127.0.0.1."
     )
 
 
-def logout_response(response) -> None:
-    """Clear the authenticated cookie."""
-    response.delete_cookie(key=_COOKIE_NAME)
+# ----------------------------------------------------------- HTTP Basic Auth
 
 
-def get_current_user_dependency(request: Request) -> Optional[str]:
-    """FastAPI dependency that returns the authenticated username or None."""
-    return get_current_user(request)
+def basic_password(header: str | None) -> str | None:
+    """The password from an `Authorization: Basic ...` header; None when absent or malformed."""
+    if not header:
+        return None
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "basic":
+        return None
+    try:
+        decoded = base64.b64decode(token.strip(), validate=True).decode("utf-8")
+    except ValueError:  # bad base64 (binascii.Error) or not UTF-8 (UnicodeDecodeError)
+        return None
+    _username, colon, password = decoded.partition(":")
+    return password if colon else None
 
 
-# ---------------------------------------------------------------------------
-# Convenience – quick test harness
-# ---------------------------------------------------------------------------
+def _digest(password: str) -> bytes:
+    # Compare fixed-length digests: compare_digest then leaks neither the
+    # password's length nor (for str arguments) chokes on non-ASCII characters.
+    return hashlib.sha256(password.encode("utf-8")).digest()
 
-if __name__ == "__main__":
-    # Allow quick smoke‑test:  python -c "from internhunt.security import init, is_enabled, password_matches"
-    pass
+
+class BasicAuthMiddleware:
+    """Pure-ASGI HTTP Basic Auth in front of an app, for one shared password."""
+
+    def __init__(self, app: ASGIApp, password: str) -> None:
+        if not password:
+            raise ValueError("BasicAuthMiddleware needs a non-empty password")
+        self.app = app
+        self._expected = _digest(password)
+
+    def _authorized(self, scope: Scope) -> bool:
+        supplied = basic_password(Headers(scope=scope).get("authorization"))
+        return supplied is not None and secrets.compare_digest(
+            _digest(supplied), self._expected
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Lifespan has no path and nothing to protect. WebSockets are gated too, so a
+        # route added later cannot slip past the password.
+        if (
+            scope["type"] not in ("http", "websocket")
+            or is_exempt(scope["path"])
+            or self._authorized(scope)
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        if scope["type"] == "websocket":
+            await WebSocketClose(code=1008)(scope, receive, send)
+            return
+        headers = {"WWW-Authenticate": CHALLENGE}
+        if scope["path"].startswith("/api/"):
+            response = JSONResponse(
+                {"detail": "Not authenticated"}, status_code=401, headers=headers
+            )
+        else:
+            response = PlainTextResponse(
+                "Giriş gerekli / Authentication required", status_code=401, headers=headers
+            )
+        await response(scope, receive, send)

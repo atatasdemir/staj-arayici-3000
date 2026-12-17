@@ -17,6 +17,8 @@ uv run python -m internhunt scrape --source youthall   # one source, overrides c
 uv run python -m internhunt seed-demo    # insert demo data into an EMPTY db (development only)
 uv build                                 # wheel/sdist — templates/static ship inside the package
 .\scripts\build_exe.ps1                  # PyInstaller onefile -> dist\internhunt.exe (`build` dependency group)
+.\scripts\register_task.ps1              # daily Task Scheduler job (no admin needed); -RunTime HH:mm, -ExePath <internhunt.exe> for the portable build, -Unregister to remove
+$env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole app behind HTTP Basic Auth (required for any non-loopback host)
 ```
 
 - Scrape exit codes: `0` success, `1` partial (some source failed), `2` failed/bad usage.
@@ -47,7 +49,7 @@ uv build                                 # wheel/sdist — templates/static ship
 - API-first: everything the UI does must also exist as a documented JSON REST API (OpenAPI) for a future native client.
 - Frontend: server-rendered Jinja2 + HTMX + Pico.css (vendored in `static/`, no CDN, no build step). Mobile-first, responsive; PWA manifest + service worker arrive in milestone 7.
 - Config precedence: built-in defaults → `config.yaml` → `INTERNHUNT_*` env vars (see `config.py` docstring for the full list; list vars accept JSON or `;`-separated).
-- Security: bind `127.0.0.1` by default; optional single-user password auth (env var `INTERNHUNT_AUTH_PASSWORD`, session cookie), **required whenever configured for non-local access** — the DB holds personal notes and application statuses. Auth lands in milestone 7.
+- Security: bind `127.0.0.1` by default; optional single-user password (env var `INTERNHUNT_AUTH_PASSWORD` only) enforced as HTTP Basic Auth by one middleware in front of every route, **required whenever the effective bind address (`serve --host` included) is not loopback** — the DB holds personal notes and application statuses. Details and the public-path list: "Password gate gotchas".
 
 ## Directory layout
 
@@ -67,6 +69,7 @@ uv build                                 # wheel/sdist — templates/static ship
 │   ├── scrape.py            # engine: run_scrape, upsert/expire, subprocess spawn
 │   ├── app.py               # create_app() factory + server-rendered UI routes
 │   ├── api.py               # JSON REST under /api (OpenAPI)
+│   ├── security.py          # BasicAuthMiddleware (password gate) + bind-address guard
 │   ├── schemas.py           # pydantic response/request models
 │   ├── fake.py              # demo listings + demo scrape runs (`seed-demo` only)
 │   ├── sources/             # base (interface+HttpClient), youthall adapter, registry
@@ -160,6 +163,20 @@ A live DB inspection showed two sources flooding the DB with irrelevant listings
 - **The scrape child is `[exe, "scrape", ...]` with `PYINSTALLER_RESET_ENVIRONMENT=1`**: there is no `-m`, and without the reset a onefile child runs out of the server's unpacked temp folder, which is deleted when the server exits, even mid-scrape.
 - **`config.example.yaml` is what a fresh .exe starts with**: its `sources` must equal `DEFAULT_SOURCES` (tested). Never bundle the working `config.yaml`, which may have ToS-restricted sources enabled.
 
+## Password gate gotchas (verified Dec 2026)
+
+- **One mechanism, no per-route checks.** `security.BasicAuthMiddleware` (pure ASGI) is installed by `create_app()` whenever `Config.auth_password` is set. HTTP Basic Auth; any username, only the password is checked, as SHA-256 digests through `secrets.compare_digest` (so non-ASCII passwords work). It runs before routing, so every route is gated by construction: UI, `/api/*`, `/docs`, `/openapi.json`, WebSockets, and unknown paths (401, never 404, so existence is not revealed). Never add an inline auth check to a route: the old cookie check in `api_list_listings` would have rejected valid Basic credentials. There are no `/login`/`/logout` routes any more (no page ever used them).
+- **Public paths** are `/static/*`, `/sw.js` and `/manifest.webmanifest` (`security.EXEMPT_PATHS`/`EXEMPT_PREFIXES`): vendored assets and PWA files with no personal data, and browsers fetch the manifest *without* credentials. Everything else, `/api/health` included, needs the password. `test_every_route_is_behind_the_password` walks the route table (the OpenAPI schema supplies the nested `/api` router, whose `app.routes` entry is FastAPI-internal), so a new route is covered automatically; a new public path needs an entry in the tuple and tests.
+- **The bind check judges the effective host.** `main()` applies `serve --host/--port` to the `Config` (`dataclasses.replace`) *before* `create_app()`, and `create_app()` runs `check_bind_address(cfg.host, cfg.auth_password)` as its first statement, so a refused start never creates the database or spawns the catch-up scrape (it used to run last in the lifespan, and against the configured host only: `serve --host 0.0.0.0` started open). Loopback means `localhost` or any loopback IP via `ipaddress` (`::1` counts; the old `split(":")` check refused it). On `127.0.0.1` behind a public reverse proxy the check cannot know, so the password is needed there too (README says so).
+- **The password is env-only** (`INTERNHUNT_AUTH_PASSWORD`): `load_config()` never reads `auth_password` from `config.yaml`, although the old error message and README claimed it did.
+- **PWA under the gate (checked in Chromium).** `sw.js` pre-caches `/api/listings` on install; it installs and caches fine once the browser holds the credentials (the browser tool cannot answer the native prompt, so they were seeded with an XHR carrying credentials). The worker is cache-first, so a cached `/api/listings` is served without reaching the server. The manifest references `/static/icons/icon-*.png`, which were never committed (404), so the app cannot be installed until those exist, password or not.
+- Basic Auth has no logout and the app has no lockout; the password travels on every request, so HTTPS or Tailscale only.
+
+## Task Scheduler gotchas (verified Dec 2026)
+
+- `scripts/register_task.ps1 [-RunTime HH:mm] [-ExePath internhunt.exe] [-TaskName N] [-Unregister]`. Default action: `uv run python -m internhunt scrape --triggered-by scheduled` in the project root; with `-ExePath`: `internhunt.exe scrape --triggered-by scheduled` in the exe's folder. The working directory decides which `config.yaml` and `data\` the run uses. Per-user, Interactive logon, `RunLevel Limited`, so **no elevation is needed**; `StartWhenAvailable`, `MultipleInstances IgnoreNew`, allowed on battery, 2 h limit.
+- The old script called cmdlets that do not exist (`New-ScheduledTaskOptions`, `Add-ComputerNameOption`), a nonexistent `-RandomlyAsSoonAsAvailable`, looked for `.venv` in `scripts\`, set no working directory, and demanded admin. `tests/test_scripts.py` parses the script and checks every command resolves, but a clean parse is not proof it registers or runs: it was verified for real (register, `Start-ScheduledTask`, a `scrape_runs` row with `triggered_by=scheduled`, both modes, exe path containing a space) against scratch copies, never the real database. Do the same after changing it, with a throwaway `-TaskName`.
+
 ## Sources
 
 | Adapter (M2+) | Notes |
@@ -196,7 +213,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
 - Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); kariyer.net fixtures live in `tests/fixtures/kariyernet_*.html` (search cards, detail pages, empty state); youthside fixtures are the real redesigned talentpickup pages (`youthside_search.html`, `youthside_detail.html`). `httpx.MockTransport` simulates the network in adapter tests (including pagination, country-level location, and the LinkedIn detail circuit-breaker).
-- Current suite: **431 tests** (`uv run pytest -q`).
+- Current suite: **531 tests** (`uv run pytest -q`).
 
 ## Milestones (stop after each, let the user review)
 
@@ -206,7 +223,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 4. ✅ **Done**: LinkedIn adapter (`sources/linkedin.py`, ships disabled by default; robots.txt disallows jobs-guest/runSearch, UA prohibits scraping/circumvention). Public logged-out search/detail parsing only; no login/account/cookies; no CAPTCHA/authwall bypass; 429/403/999/authwall => clear `SourceError`, detail failures fall back to card data. Add-by-URL fallback (`src/internhunt/import_url.py`) + `POST /api/listings/import-url` + Listings UI form (HTMX) for LinkedIn public job URLs and generic JobPosting JSON-LD/OpenGraph pages; blocked/unparseable returns clear 422/UI error. Tests in `tests/test_linkedin.py` with saved fixtures + `httpx.MockTransport`.
 5. ✅ **Done**: Anbean, Kampüsüm (email decoding), Eleman.net adapters + cross-source merging.
 6. ✅ **Done**: Youthside (Anadolu Isuzu first) + page watcher with seeded company list. 147 tests pass.
-7. ✅ **Done**: dedupe tuning with Turkish NFKD normalization (`_norm_turkish()` in `db.py`), "new since last run" highlighting (`since` parameter in `list_listings`/API), startup catch-up trigger in `app.py` lifespan (checks `catchup_hours`, auto-spawns CLI if stale), optional single-user password auth (`INTERNHUNT_AUTH_PASSWORD` + `AuthMiddleware` + login/logout routes + bind-address guard), PWA `manifest.webmanifest` + service worker registering in `base.html`, dismissible reminders banner in UI + Settings page, PowerShell `scripts/register_task.ps1`, systemd unit+timer+cron sample, full `README.md` with 5 sections (Windows local run, Task Scheduler, Container/Podman+Docker, VPS behind Caddy/HTTPS, Tailscale private). All 162 tests pass.
+7. ✅ **Done**: dedupe tuning with Turkish NFKD normalization (`_norm_turkish()` in `db.py`), "new since last run" highlighting (`since` parameter in `list_listings`/API), startup catch-up trigger in `app.py` lifespan (checks `catchup_hours`, auto-spawns CLI if stale), optional single-user password auth (`INTERNHUNT_AUTH_PASSWORD` + bind-address guard; the cookie login/logout routes and the unwired `AuthMiddleware` this line used to claim never worked end to end and were replaced by `BasicAuthMiddleware`, see "Password gate gotchas"), PWA `manifest.webmanifest` + service worker registering in `base.html`, dismissible reminders banner in UI + Settings page, PowerShell `scripts/register_task.ps1`, systemd unit+timer+cron sample, full `README.md` with 5 sections (Windows local run, Task Scheduler, Container/Podman+Docker, VPS behind Caddy/HTTPS, Tailscale private). All 162 tests pass.
 8. Optional: push notifications (ntfy or Telegram bot) after each scheduled run.
 
 ## README sections to write (milestone 7)

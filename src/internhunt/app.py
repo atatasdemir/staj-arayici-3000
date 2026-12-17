@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from urllib.parse import urlencode
-import os
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -36,16 +35,7 @@ from internhunt.scrape import (
     start_scrape_via_subprocess,
     upsert_listing,
 )
-from internhunt.security import (
-    check_bind_address,
-    get_current_user,
-    get_current_user_dependency,
-    init as auth_init,
-    is_enabled,
-    login_response,
-    logout_response,
-    password_matches,
-)
+from internhunt.security import BasicAuthMiddleware, check_bind_address
 from internhunt.sources import ADAPTERS
 
 
@@ -118,6 +108,10 @@ def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None)
 
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or load_config()
+    # First, before anything touches the database or spawns a scrape: an app that
+    # other machines can reach must have a password. `cfg.host` is the address that
+    # will really be bound (`serve --host` is applied to the config by the CLI).
+    check_bind_address(cfg.host, cfg.auth_password)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -143,11 +137,6 @@ def create_app(config: Config | None = None) -> FastAPI:
                         )
                     except (ScrapeConflict, NoRunnableSources, SpawnFailure):
                         pass  # another run active, no runnable sources, or failed to spawn
-        # Initialise auth (password from config / env) and bind‑address guard.
-        auth_init(cfg.auth_password or (os.environ.get("INTERNHUNT_AUTH_PASSWORD") or None))
-        # Resolve the bind host from config; uvicorn uses it for the server.
-        bind_host = getattr(cfg, "host", "127.0.0.1")
-        check_bind_address(bind_host)
         yield
 
     app = FastAPI(
@@ -160,6 +149,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    if cfg.auth_password:
+        # Outermost user middleware: it sees every request before routing.
+        app.add_middleware(BasicAuthMiddleware, password=cfg.auth_password)
     app.state.config = cfg
     app.state.db = Database(cfg.db_path)
 
@@ -344,40 +336,5 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:
         return render(request, "settings.html", {"pub": app.state.config.to_public_dict()})
-
-    @app.post("/login", response_class=HTMLResponse, include_in_schema=False)
-    async def login(request: Request) -> HTMLResponse:
-        """Authenticate with password; set session cookie on success."""
-        form = await request.form()
-        password = str(form.get("password", ""))
-        if is_enabled() and password_matches(password):
-            response = render(
-                request,
-                "_login_result.html",
-                {"ok": True, "message": "Oturum açıldı."},
-            )
-            login_response(response, password)
-            return response
-        response = render(
-            request,
-            "_login_result.html",
-            {"ok": False, "message": "Yanlış şifre."},
-        )
-        logout_response(response)
-        return response
-
-    @app.post("/logout", response_class=HTMLResponse, include_in_schema=False)
-    def logout_post(request: Request) -> HTMLResponse:
-        """Clear the session cookie."""
-        response = render(request, "_login_result.html", {"ok": True, "message": "Çıkış yapıldı."})
-        logout_response(response)
-        return response
-
-    @app.get("/logout", response_class=HTMLResponse, include_in_schema=False)
-    def logout_get(request: Request) -> HTMLResponse:
-        """Clear the session cookie (GET variant)."""
-        response = render(request, "_login_result.html", {"ok": True, "message": "Çıkış yapıldı."})
-        logout_response(response)
-        return response
 
     return app

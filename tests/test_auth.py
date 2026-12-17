@@ -1,132 +1,209 @@
-"""Auth enforcement tests for Milestone 7.
-
-Tests: non-local bind without password refuses to start,
-local bind without password allows open access,
-password-protected endpoints, login/logout session flow.
+"""The pieces behind the password gate: bind-address check, Basic header parsing,
+the middleware on its own. The app-level behaviour (every route behind the
+password, `serve --host`) is in test_app.py.
 """
 
+from __future__ import annotations
+
+import base64
+
 import pytest
-from dataclasses import replace
-from fastapi.testclient import TestClient
-from internhunt.config import load_config
-from internhunt.security import check_bind_address, is_enabled, password_matches
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route, WebSocketRoute
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from internhunt.security import (
+    BasicAuthMiddleware,
+    basic_password,
+    check_bind_address,
+    is_exempt,
+    is_loopback_host,
+)
 
 
-class TestAuthEnforcement:
-    """Test auth binding enforcement via check_bind_address logic."""
-
-    def test_non_local_bind_without_password_refuses(self):
-        """check_bind_address raises SystemExit for non-local host without password."""
-        # Non-local host without password should raise SystemExit
-        with pytest.raises(SystemExit):
-            check_bind_address("0.0.0.0")
-
-    def test_local_bind_without_password_allowed(self):
-        """check_bind_address allows local host without password."""
-        # Local host should NOT raise SystemExit
-        try:
-            check_bind_address("127.0.0.1")
-        except SystemExit:
-            pytest.fail("Local host should not raise SystemExit")
-
-    def test_non_local_bind_with_password_allowed(self):
-        """check_bind_address allows non-local host with password configured."""
-        import internhunt.security as sec
-        sec._PASSWORD = "s3cret"
-
-        # Non-local host with password should NOT raise SystemExit
-        try:
-            check_bind_address("0.0.0.0")
-        except SystemExit:
-            pytest.fail("Non-local host with password should not raise SystemExit")
+def _b64(raw: str | bytes) -> str:
+    data = raw.encode("utf-8") if isinstance(raw, str) else raw
+    return base64.b64encode(data).decode("ascii")
 
 
-class TestLoginLogoutFlow:
-    """Test login/logout session flow."""
-
-    def test_logout_clears_cookie(self, monkeypatch):
-        """Logout clears the session cookie."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
-
-        cfg = load_config()
-        cfg = replace(cfg, auth_password="s3cret")
-
-        app = create_app(cfg)
-        client = TestClient(app)
-
-        # First, login
-        client.post("/login", data={"password": "s3cret"})
-
-        # Check cookie exists
-        assert client.cookies.get("session_token") is not None
-
-        # Logout
-        response = client.get("/logout", follow_redirects=False)
-
-        # Cookie should be cleared
-        assert client.cookies.get("session_token") is None
-
-    def test_login_wrong_password_fails(self, monkeypatch):
-        """Login with wrong password fails."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
-
-        cfg = load_config()
-        cfg = replace(cfg, auth_password="s3cret")
-
-        app = create_app(cfg)
-        client = TestClient(app)
-
-        response = client.post("/login", data={"password": "wrong"}, follow_redirects=False)
-        # Should not be logged in
-        assert client.cookies.get("session_token") is None
-
-        # Should get error response
-        assert response.status_code in (302, 200, 401)
+# ------------------------------------------------------------- bind address
 
 
-class TestPasswordAuth:
-    """Test password-protected API endpoints."""
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "127.0.0.2", "localhost", "LOCALHOST", "::1", "[::1]", " 127.0.0.1 "]
+)
+def test_loopback_hosts(host):
+    assert is_loopback_host(host)
 
-    def test_auth_login_works(self, monkeypatch):
-        """Login with correct password sets session cookie."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
 
-        cfg = load_config()
-        cfg = replace(cfg, auth_password="s3cret")
+@pytest.mark.parametrize(
+    "host",
+    [
+        "0.0.0.0",
+        "::",
+        "192.168.1.5",
+        "10.0.0.1",
+        "100.112.134.37",  # a Tailscale address is reachable by every peer
+        "example.com",
+        "localhost.example.com",
+        "0",
+        "",
+        None,
+    ],
+)
+def test_other_hosts_are_not_loopback(host):
+    assert not is_loopback_host(host)
 
-        app = create_app(cfg)
-        client = TestClient(app)
 
-        # POST login with correct password
-        response = client.post(
-            "/login",
-            data={"password": "s3cret"},
-            follow_redirects=False,
-        )
-        # Should get a 302 redirect or 200 with set cookie
-        assert response.status_code in (302, 200)
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
+def test_loopback_without_a_password_may_start(host):
+    check_bind_address(host, None)  # does not raise
 
-        # Check that a cookie was set
-        cookies = client.cookies.get("session_token")
-        assert cookies is not None, "No session cookie set after login"
 
-    def test_login_wrong_password_fails(self, monkeypatch):
-        """Login with wrong password fails."""
-        from internhunt.app import create_app
-        from internhunt.config import load_config
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.5", "example.com", "", None])
+def test_other_hosts_without_a_password_refuse_to_start(host):
+    with pytest.raises(SystemExit, match="INTERNHUNT_AUTH_PASSWORD"):
+        check_bind_address(host, None)
 
-        cfg = load_config()
-        cfg = replace(cfg, auth_password="s3cret")
 
-        app = create_app(cfg)
-        client = TestClient(app)
+def test_an_empty_password_is_no_password():
+    with pytest.raises(SystemExit):
+        check_bind_address("0.0.0.0", "")
 
-        response = client.post("/login", data={"password": "wrong"}, follow_redirects=False)
-        # Should not be logged in
-        assert client.cookies.get("session_token") is None
 
-        # Should get error response
-        assert response.status_code in (302, 200, 401)
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "127.0.0.1"])
+def test_any_host_with_a_password_may_start(host):
+    check_bind_address(host, "s3cret")  # does not raise
+
+
+# ---------------------------------------------------------- header parsing
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("Basic " + _b64("user:pw"), "pw"),
+        ("basic " + _b64("user:pw"), "pw"),  # the scheme is case-insensitive
+        ("BASIC " + _b64("user:pw"), "pw"),
+        ("Basic   " + _b64("user:pw") + "  ", "pw"),
+        ("Basic " + _b64(":pw"), "pw"),  # empty username
+        ("Basic " + _b64("user:"), ""),  # empty password parses; it just never matches
+        ("Basic " + _b64("user:p:w"), "p:w"),  # only the first colon separates
+        ("Basic " + _b64("ş:şifre"), "şifre"),
+    ],
+)
+def test_basic_password_parses_credentials(header, expected):
+    assert basic_password(header) == expected
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        None,
+        "",
+        "Basic",
+        "Basic ",
+        "Bearer " + _b64("user:pw"),
+        "Basic !!!",
+        "Basic " + _b64("nocolon"),
+        "Basic " + _b64(b"\xff\xfe:\xfd"),  # not UTF-8
+        _b64("user:pw"),  # no scheme
+    ],
+)
+def test_basic_password_rejects_malformed_headers(header):
+    assert basic_password(header) is None
+
+
+# ------------------------------------------------------------ exempt paths
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/static/app.css", "/static/icons/icon-192x192.png", "/static/", "/sw.js", "/manifest.webmanifest"],
+)
+def test_public_paths(path):
+    assert is_exempt(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/listings",
+        "/api/config",
+        "/api/listings",
+        "/docs",
+        "/openapi.json",
+        "/static",  # no trailing slash: that is a redirect to the mount, not a file
+        "/staticfiles/x.css",
+        "/Static/app.css",
+        "/sw.js/",
+        "/sw.json",
+        "/manifest.json",
+        "/api/static/app.css",
+    ],
+)
+def test_everything_else_is_protected(path):
+    assert not is_exempt(path)
+
+
+# --------------------------------------------------------------- middleware
+
+
+def _gated_app(password: str = "s3cret") -> Starlette:
+    async def page(request):
+        return PlainTextResponse("private")
+
+    async def socket(websocket):
+        await websocket.accept()
+        await websocket.send_text("hello")
+        await websocket.close()
+
+    app = Starlette(
+        routes=[
+            Route("/page", page),
+            Route("/api/thing", page),
+            Route("/sw.js", page),
+            WebSocketRoute("/ws", socket),
+        ]
+    )
+    app.add_middleware(BasicAuthMiddleware, password=password)
+    return app
+
+
+def test_middleware_needs_a_password():
+    with pytest.raises(ValueError):
+        BasicAuthMiddleware(Starlette(), password="")
+
+
+def test_middleware_challenges_and_lets_the_right_password_through():
+    client = TestClient(_gated_app())
+    denied = client.get("/page")
+    assert denied.status_code == 401
+    assert denied.headers["www-authenticate"] == 'Basic realm="InternHunt", charset="UTF-8"'
+    assert "private" not in denied.text
+    assert client.get("/page", headers={"Authorization": "Basic " + _b64("u:s3cret")}).text == "private"
+    assert client.get("/page", headers={"Authorization": "Basic " + _b64("u:nope")}).status_code == 401
+
+
+def test_middleware_401_body_depends_on_the_path():
+    client = TestClient(_gated_app())
+    assert client.get("/api/thing").json() == {"detail": "Not authenticated"}
+    assert "Authentication required" in client.get("/page").text
+
+
+def test_middleware_serves_public_paths_without_credentials():
+    assert TestClient(_gated_app()).get("/sw.js").text == "private"
+
+
+def test_middleware_gates_websockets_too():
+    client = TestClient(_gated_app())
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect("/ws"):
+            pass
+    assert refused.value.code == 1008
+
+    with client.websocket_connect("/ws", headers={"Authorization": "Basic " + _b64("u:s3cret")}) as ws:
+        assert ws.receive_text() == "hello"

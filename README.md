@@ -35,30 +35,24 @@ uv run python -m internhunt serve
 
 The app binds to `127.0.0.1:8000` by default. Open http://127.0.0.1:8000/listings in your browser.
 
-### Auto-start with Windows Task Scheduler
-
-Use the included PowerShell script to register a scheduled task:
+### Daily scrape with Windows Task Scheduler
 
 ```powershell
-# From an elevated PowerShell prompt:
-.\scripts\register_task.ps1 -RunTime 09:00
+.\scripts\register_task.ps1                      # from this checkout: uv run python -m internhunt scrape
+.\scripts\register_task.ps1 -RunTime 07:30       # another time of day
+.\scripts\register_task.ps1 -ExePath C:\Tools\InternHunt\internhunt.exe   # the portable build instead
+.\scripts\register_task.ps1 -Unregister          # remove the task again
 ```
 
-This creates a task named **InternHunt-Scrape** that:
+No administrator prompt is needed: the task is registered for your own account and runs while you are logged on. It is named **InternHunt-Scrape** (`-TaskName` changes that; registering again replaces it) and:
 
-- Runs daily at 09:00 (configurable)
-- If the computer was off at 09:00, runs as soon as it's turned on (`StartWhenAvailable`)
-- Executes `python -m internhunt scrape` inside the `.venv` environment
-- Logs progress to the SQLite DB (viewable in the UI under *Tarama → Tarihçe*)
+- runs daily at 09:00 (`-RunTime`);
+- if the PC was off at that time, runs as soon as possible afterwards (`StartWhenAvailable`);
+- never starts a second copy while one is still running, and also runs on battery;
+- runs `uv run python -m internhunt scrape` in the project folder, or `internhunt.exe scrape` in the exe's folder (so it uses that folder's `config.yaml` and `data\`), both with `--triggered-by scheduled`;
+- logs progress to the SQLite DB (viewable in the UI under *Tarama → Tarihçe*, where these runs show as `scheduled`).
 
-**Task Scheduler details**
-
-| Field               | Value                |
-|--------------------|----------------------|
-| Task name          | `InternHunt-Scrape`  |
-| Action             | `python -m internhunt scrape` |
-| Trigger            | Daily at 09:00       |
-| Options            | `StartWhenAvailable`, keep history |
+Scheduling from the checkout needs `uv` on `PATH`.
 
 To manually trigger a scrape from the UI, click **Şimdi tara** on the *Tarama* page. This spawns the CLI subprocess and shows live progress.
 
@@ -86,6 +80,8 @@ On first run it creates `config.yaml` (from `config.example.yaml`) and `data\int
 .\internhunt.exe scrape               # one scrape run, no UI
 ```
 
+To scrape daily without opening the UI, schedule it: `.\scripts\register_task.ps1 -ExePath <folder>\internhunt.exe` (see above).
+
 ---
 
 ## 🐳 Container / Podman & Docker
@@ -112,7 +108,7 @@ podman run -d \
   internhunt:latest
 ```
 
-The container uses the same `uv`-based entrypoint as the local run. Volume‑mount `config.yaml` to override defaults (keywords, cities, auth_password, etc.).
+The container uses the same `uv`-based entrypoint as the local run. Volume‑mount `config.yaml` to override defaults (keywords, cities, etc.). A container has to listen on `0.0.0.0` to be reachable, so it also needs `-e INTERNHUNT_HOST=0.0.0.0 -e INTERNHUNT_AUTH_PASSWORD=...`: without the password it refuses to start (see *Password protection* below).
 
 ---
 
@@ -140,26 +136,30 @@ internhunt.your-domain.com {
    # Install deps
    uv sync
 
-   # Create config from template
-   cp config.yaml config.local.yaml
-   # Edit config.local.yaml:
-   #   - Set auth_password if you want single‑user password protection
-   #   - Set keywords/cities for your target positions
-   #   - Set host=0.0.0.0 so Caddy can reach it
+   # The password is required because the server will listen beyond localhost.
+   # It is read from the environment only, never from config.yaml.
+   $env:INTERNHUNT_AUTH_PASSWORD = "choose-a-long-password"
 
-   # Start the server
-   uv run python -m internhunt serve --host 0.0.0.0
+   # Optional: your own copy of the config (keywords, cities, sources)
+   cp config.yaml config.local.yaml
+   $env:INTERNHUNT_CONFIG = "config.local.yaml"
+
+   # Start the server. Caddy on the same machine reaches 127.0.0.1:8000, so that is enough;
+   # add --host 0.0.0.0 only if the proxy runs on another machine.
+   uv run python -m internhunt serve
    ```
 
-2. **Bind to `0.0.0.0`** if you want Caddy to proxy to it, **or** keep `127.0.0.1` and use Tailscale (see below).
+2. **Keep `127.0.0.1`** when Caddy runs on the same machine (listening on `0.0.0.0` would also expose port 8000 without HTTPS), or use Tailscale (see below).
 
 3. **Enable auto‑start** with the systemd timer/service files included in `deploy/`.
 
 4. **HTTPS via Caddy** — Caddy will automatically provision a Let's Encrypt certificate for `internhunt.your-domain.com`.
 
-### Important: Auth required for non‑local bind
+### Important: always set a password on a VPS
 
-If you set `host` to anything other than `127.0.0.1` (or `localhost`/`::1`), the app will **refuse to start** unless `INTERNHUNT_AUTH_PASSWORD` is configured. Set the env var or add `auth_password` to `config.yaml` to allow open access on a non‑local address.
+If the address it will listen on is anything other than `127.0.0.1` / `localhost` / `::1` (whether from `host` in `config.yaml`, `INTERNHUNT_HOST`, or `serve --host`), the app **refuses to start** unless `INTERNHUNT_AUTH_PASSWORD` is set.
+
+That check cannot protect you behind a reverse proxy: with the app on `127.0.0.1` it has no way to know that Caddy is public, so it starts without a password and anyone who reaches Caddy can read and change your listings and notes. Set the password there too. See *Password protection* below.
 
 ---
 
@@ -173,8 +173,10 @@ Instead of exposing the app publicly, you can run it behind Tailscale for a priv
 # On the VPS or Windows machine:
 tailscale up --advertise-tags=tag:internhunt
 
-# Then run the app binding to the Tailscale IP:
-uv run python -m internhunt serve --host 127.0.0.1
+# Then run the app binding to the Tailscale IP. That is not a loopback address,
+# so a password is required (see Password protection):
+$env:INTERNHUNT_AUTH_PASSWORD = "choose-a-long-password"
+uv run python -m internhunt serve --host 100.112.134.37
 ```
 
 Your Tailscale IP (e.g. `100.112.134.37`) becomes the access URL:
@@ -195,7 +197,7 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 | Setting               | Description                                                  | Default |
 |----------------------|--------------------------------------------------------------|---------|
 | `catch_up_hours`     | On startup, auto‑trigger scrape if last success > N hours ago | `20`    |
-| `auth_password`      | Password for single‑user auth (env: `INTERNHUNT_AUTH_PASSWORD`) | `None`  |
+| `INTERNHUNT_AUTH_PASSWORD` | Password for single‑user auth (environment variable only, not a `config.yaml` key) | none |
 | `host`               | Bind address (`127.0.0.1` = local only)                      | `127.0.0.1` |
 | `port`               | TCP port                                                     | `8000`  |
 | `keywords`           | Search keywords (JSON array or `;`‑separated)                  | 6 makine mühendisliği stajı etc. |
@@ -208,11 +210,22 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 
 `built-in defaults` → `config.yaml` → `INTERNHUNT_*` env vars
 
-### Auth enforcement
+### Password protection
 
-- If `host` is `127.0.0.1` / `localhost` / `::1`: auth is **optional** (app runs open).
-- If `host` is non‑local and `INTERNHUNT_AUTH_PASSWORD` is **not set**: app exits immediately on startup with an error message.
-- If `host` is non‑local and `INTERNHUNT_AUTH_PASSWORD` **is set**: a cookie‑based login screen appears at `/login`, and API endpoints return `401` when not authenticated.
+Set `INTERNHUNT_AUTH_PASSWORD` and the whole app, UI and JSON API, sits behind HTTP Basic Auth:
+
+```powershell
+$env:INTERNHUNT_AUTH_PASSWORD = "choose-a-long-password"
+uv run python -m internhunt serve
+
+curl.exe -u ":choose-a-long-password" http://127.0.0.1:8000/api/config   # API clients
+```
+
+- **Browsers** show their own login prompt. Type any username and the password (only the password is checked).
+- **Everything needs the password**, including `/docs`, `/openapi.json` and URLs that do not exist (a 401 never reveals which pages exist). The only exceptions are `/static/*`, `/sw.js` and `/manifest.webmanifest`: vendored CSS/JS, icons, the service worker and the PWA manifest hold no personal data, and browsers fetch the manifest without credentials, so protecting it would stop the app from being installed.
+- Basic Auth sends the password with every request, so use it over HTTPS (Caddy) or Tailscale, not plain HTTP across the internet. There is no logout (close the browser) and no lockout after failed attempts.
+- With no password the app is open, which is only allowed on a loopback address. The check uses the address that will really be bound, so `serve --host 0.0.0.0` refuses to start without a password even when `config.yaml` says `127.0.0.1`.
+- Without a password but on `127.0.0.1` / `localhost` / `::1`: nothing changes, the app runs open.
 
 ---
 

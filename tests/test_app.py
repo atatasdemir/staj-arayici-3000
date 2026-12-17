@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import os
+import re
+import sys
 from dataclasses import replace
 
 import pytest
+from fastapi.testclient import TestClient
 
+from internhunt.__main__ import main
 from internhunt.config import default_config
 from internhunt.app import create_app
 from internhunt.formatting import format_description
+from internhunt.security import is_exempt
 
 
 # ----------------------------------------------------------------- UI pages
@@ -299,7 +306,8 @@ def test_api_config_redacts_password():
     )
     app = create_app(cfg)
     client = TestClient(app)
-    response = client.get("/api/config")
+    # The password gate is on, so the request has to carry the password.
+    response = client.get("/api/config", auth=("anyone", "s3cret"))
     assert response.status_code == 200
     data = response.json()
     assert data["auth_configured"] is True
@@ -505,3 +513,284 @@ def test_layout_renders_header_and_dark_mode_toggle(client, path):
     assert "prefers-color-scheme: dark" in head
     # The theme must be applied before any stylesheet so there is no flash.
     assert head.index("data-theme") < head.index('rel="stylesheet"')
+
+
+# ------------------------------------------------------------- password gate
+
+PASSWORD = "s3cret"
+
+
+def _basic(password: str, username: str = "anyone") -> dict[str, str]:
+    token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+    return {"Authorization": f"Basic {token}"}
+
+
+@pytest.fixture
+def secured_app(config):
+    """The demo app with a password set, bound to loopback like the default."""
+    return create_app(replace(config, auth_password=PASSWORD))
+
+
+@pytest.fixture
+def secured_client(secured_app):
+    with TestClient(secured_app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def serve(monkeypatch, tmp_path):
+    """Run `internhunt <args>` with uvicorn stubbed out.
+
+    Calling it returns the (app, uvicorn kwargs) pairs uvicorn was asked to run.
+    """
+    settings = tmp_path / "cli-config.yaml"
+    settings.write_text("port: 8123\n", encoding="utf-8")
+    monkeypatch.setenv("INTERNHUNT_CONFIG", str(settings))
+    monkeypatch.setenv("INTERNHUNT_DB_PATH", str(tmp_path / "cli.db"))
+    started: list = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kwargs: started.append((app, kwargs)))
+
+    def run(*args: str) -> list:
+        monkeypatch.setattr(sys, "argv", ["internhunt", *args])
+        main()
+        return started
+
+    run.started = started
+    return run
+
+
+# --- bind address: the safety check sees the host that will really be bound
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "intern.example.com"])
+def test_serve_host_flag_on_a_non_loopback_address_needs_a_password(serve, host):
+    # The configured host is the loopback default: only the flag points elsewhere.
+    with pytest.raises(SystemExit) as refused:
+        serve("serve", "--host", host)
+    assert repr(host) in str(refused.value)
+    assert "INTERNHUNT_AUTH_PASSWORD" in str(refused.value)
+    assert serve.started == []  # uvicorn was never asked to listen
+
+
+def test_serve_on_all_interfaces_with_a_password_starts_protected(serve, monkeypatch):
+    monkeypatch.setenv("INTERNHUNT_AUTH_PASSWORD", PASSWORD)
+    [(app, kwargs)] = serve("serve", "--host", "0.0.0.0")
+    assert kwargs == {"host": "0.0.0.0", "port": 8123}
+    assert app.state.config.host == "0.0.0.0"  # what Settings shows is what is bound
+    with TestClient(app) as client:
+        assert client.get("/listings").status_code == 401
+        assert client.get("/listings", auth=("anyone", PASSWORD)).status_code == 200
+
+
+def test_serve_host_flag_overrides_a_non_loopback_configured_host(serve, monkeypatch):
+    monkeypatch.setenv("INTERNHUNT_HOST", "0.0.0.0")
+    with pytest.raises(SystemExit):
+        serve("serve")  # configured host, no password
+    assert serve.started == []
+
+    [(app, kwargs)] = serve("serve", "--host", "127.0.0.1")  # the flag wins
+    assert kwargs["host"] == "127.0.0.1"
+    assert app.state.config.host == "127.0.0.1"
+
+
+def test_refused_start_touches_nothing(config):
+    """The check runs before the lifespan: no database, no catch-up scrape."""
+    with pytest.raises(SystemExit):
+        create_app(replace(config, host="0.0.0.0"))
+    assert not config.db_path.exists()
+
+
+# --- with a password: everything but the public files needs it
+
+
+@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+def test_password_set_rejects_requests_without_credentials(secured_client, path):
+    response = secured_client.get(path)
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"].startswith("Basic ")
+    # Only the challenge: neither page content nor configuration leaks.
+    assert "Makine" not in response.text
+    assert "catch_up_hours" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+def test_password_set_accepts_valid_credentials(secured_client, path):
+    assert secured_client.get(path, auth=("anyone", PASSWORD)).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param(_basic("wrong"), id="wrong-password"),
+        pytest.param(_basic(""), id="empty-password"),
+        pytest.param(_basic(PASSWORD + " "), id="trailing-space"),
+        pytest.param(_basic(PASSWORD.upper()), id="wrong-case"),
+        pytest.param({"Authorization": "Bearer " + PASSWORD}, id="wrong-scheme"),
+        pytest.param({"Authorization": "Basic"}, id="no-token"),
+        pytest.param({"Authorization": "Basic !!not-base64!!"}, id="bad-base64"),
+        pytest.param(
+            {"Authorization": "Basic " + base64.b64encode(PASSWORD.encode()).decode()},
+            id="no-colon",
+        ),
+        pytest.param(
+            {"Authorization": "Basic " + base64.b64encode(b"\xff\xfe:\xfd").decode()},
+            id="not-utf8",
+        ),
+    ],
+)
+def test_password_set_rejects_bad_credentials(secured_client, headers):
+    response = secured_client.get("/api/config", headers=headers)
+    assert response.status_code == 401  # a 401, never a 500
+
+
+def test_only_the_password_is_checked_not_the_username(secured_client):
+    for username in ("anyone", "", "admin", "ata"):
+        response = secured_client.get("/api/health", headers=_basic(PASSWORD, username))
+        assert response.status_code == 200
+
+
+def test_password_may_contain_colons_and_non_ascii_characters(config):
+    password = "şifre:İğ:1"
+    with TestClient(create_app(replace(config, auth_password=password))) as client:
+        assert client.get("/api/config", headers=_basic(password)).status_code == 200
+        assert client.get("/api/config", headers=_basic("şifre")).status_code == 401
+
+
+def test_api_401_is_json_and_page_401_is_text(secured_client):
+    api = secured_client.get("/api/listings")
+    assert api.headers["content-type"].startswith("application/json")
+    assert api.json() == {"detail": "Not authenticated"}
+    page = secured_client.get("/listings")
+    assert page.headers["content-type"].startswith("text/plain")
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/static/app.css", "/static/pico.min.css", "/static/htmx.min.js", "/sw.js", "/manifest.webmanifest"],
+)
+def test_static_files_service_worker_and_manifest_need_no_password(secured_client, path):
+    # Browsers fetch the manifest without credentials; none of these hold personal data.
+    assert secured_client.get(path).status_code == 200
+
+
+def test_unknown_paths_do_not_reveal_whether_they_exist(secured_client):
+    assert secured_client.get("/no/such/page").status_code == 401
+    assert secured_client.get("/no/such/page", auth=("anyone", PASSWORD)).status_code == 404
+
+
+def test_the_public_static_prefix_cannot_be_walked_out_of(secured_app):
+    """httpx collapses `..` itself, so hand the raw path straight to the ASGI app."""
+
+    async def status_of(path: str) -> int:
+        sent: list[dict] = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        await secured_app(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": path,
+                "raw_path": path.encode(),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [],
+                "client": ("127.0.0.1", 50000),
+                "server": ("testserver", 80),
+            },
+            receive,
+            send,
+        )
+        return next(m["status"] for m in sent if m["type"] == "http.response.start")
+
+    for path in ("/static/../api/config", "/static/./../api/config", "/static/../listings"):
+        assert asyncio.run(status_of(path)) == 404, path
+
+
+def _every_route(app) -> set[tuple[str, str]]:
+    """(method, path) of every route: the app's own (UI, docs) plus every API operation.
+
+    The API router is nested, so its routes come from the OpenAPI schema rather than
+    from `app.routes`, whose shape for included routers is FastAPI-internal.
+    """
+    found = set()
+    for route in app.routes:
+        if hasattr(route, "path") and getattr(route, "methods", None):
+            found.update((method, route.path) for method in route.methods if method != "HEAD")
+    for path, operations in app.openapi()["paths"].items():
+        found.update(
+            (method.upper(), path)
+            for method in operations
+            if method in ("get", "post", "put", "patch", "delete")
+        )
+    return found
+
+
+def test_every_route_is_behind_the_password(secured_app):
+    """Walks the real route table, so a route added later cannot skip the gate."""
+    routes = {
+        (method, re.sub(r"\{[^}]*\}", "1", path))
+        for method, path in _every_route(secured_app)
+        if not is_exempt(path)
+    }
+    # The walk must really cover the UI, the JSON API and the docs, not an empty set.
+    paths = {path for _, path in routes}
+    assert {"/listings", "/api/listings", "/api/scrape", "/docs", "/openapi.json"} <= paths
+    assert len(routes) >= 20
+
+    with TestClient(secured_app) as client:
+        for method, path in sorted(routes):
+            response = client.request(method, path)
+            assert response.status_code == 401, f"{method} {path} is reachable without the password"
+
+
+def test_unauthenticated_writes_are_rejected_and_change_nothing(secured_client):
+    db = secured_client.app.state.db
+    runs_before = len(db.list_scrape_runs())
+    listing_before = db.get_listing(1)
+
+    assert secured_client.post("/api/scrape").status_code == 401
+    assert secured_client.post("/api/scrape/logs/clear").status_code == 401
+    assert (
+        secured_client.patch("/api/listings/1", json={"status": "applied", "notes": "x"}).status_code
+        == 401
+    )
+    assert secured_client.post("/listings/1/status", data={"status": "applied"}).status_code == 401
+    assert secured_client.post("/listings/1/notes", data={"notes": "x"}).status_code == 401
+
+    assert len(db.list_scrape_runs()) == runs_before
+    assert db.get_listing(1) == listing_before
+
+
+def test_authenticated_writes_still_work(secured_client):
+    auth = ("anyone", PASSWORD)
+    patched = secured_client.patch("/api/listings/1", json={"status": "applied"}, auth=auth)
+    assert patched.status_code == 200
+    assert secured_client.get("/api/listings/1", auth=auth).json()["status"] == "applied"
+
+    form = secured_client.post(
+        "/listings/1/notes", data={"notes": "ARA"}, headers={"HX-Request": "true"}, auth=auth
+    )
+    assert form.status_code == 200
+    assert secured_client.get("/api/listings/1", auth=auth).json()["notes"] == "ARA"
+
+
+# --- no password on loopback: open, as before
+
+
+@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+def test_no_password_on_loopback_stays_open(client, path):
+    assert client.app.state.config.auth_password is None
+    assert client.app.state.config.host == "127.0.0.1"
+    assert client.get(path).status_code == 200
+
+
+def test_no_password_ignores_a_credentials_header(client):
+    assert client.get("/api/config", headers=_basic("whatever")).status_code == 200

@@ -37,12 +37,6 @@ from internhunt.schemas import (
     ScrapeStartOut,
     StatusLiteral,
 )
-from internhunt.security import (
-    get_current_user,
-    get_current_user_dependency,
-    is_enabled as auth_is_enabled,
-    password_matches,
-)
 
 api_router = APIRouter(prefix="/api")
 
@@ -99,10 +93,6 @@ def _get_or_404(db: Database, listing_id: int) -> dict:
 
 @api_router.get("/listings", response_model=ListingListOut, tags=["listings"])
 def api_list_listings(request: Request, filters: Annotated[dict, Depends(listing_filters)]) -> dict:
-    # If auth is enabled, ensure the user is authenticated
-    user = get_current_user(request)
-    if auth_is_enabled() and user is None:
-        raise HTTPException(status_code=401, detail="Authentication required")
     items = _db(request).list_listings(**filters)
     return {"total": len(items), "items": items}
 
