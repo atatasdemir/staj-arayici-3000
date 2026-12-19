@@ -22,6 +22,8 @@ SOURCE_LABELS: dict[str, str] = {
     "youthside": "Youthside",
     "kockariyerim": "Koç Kariyerim",
     "hirex": "Hirex (Mercedes-Benz Türk)",
+    "tusas": "TUSAŞ",
+    "hrpeak": "HRPeak (Roketsan)",
     "baykar": "Baykar",
     "pagewatcher": "Sayfa izleyici",
 }
@@ -33,12 +35,12 @@ SOURCE_LABELS: dict[str, str] = {
 # unverifiable), linkedin (robots/UA prohibit scraping), anbean (terms 404 /
 # unverifiable), kampusum (content-signal restrictions; terms no explicit
 # scraping ban found but not fully verified), eleman (terms 404 / unverifiable),
-# kockariyerim, hirex, baykar (robots.txt allows; no terms of use found).
+# kockariyerim, hirex, baykar, tusas, hrpeak (robots.txt allows; no terms of use found).
 DEFAULT_SOURCES: dict[str, bool] = {
     source_id: source_id
     not in (
         "youthall", "kariyernet", "linkedin", "anbean", "kampusum", "eleman",
-        "kockariyerim", "hirex", "baykar",
+        "kockariyerim", "hirex", "baykar", "tusas", "hrpeak",
     )
     for source_id in SOURCE_LABELS
 }
@@ -54,6 +56,8 @@ ADAPTERS: dict[str, str] = {
     "youthside": "internhunt.sources.youthside:YouthsideAdapter",
     "kockariyerim": "internhunt.sources.kockariyerim:KocKariyerimAdapter",
     "hirex": "internhunt.sources.hirex:HirexAdapter",
+    "tusas": "internhunt.sources.tusas:TusasAdapter",
+    "hrpeak": "internhunt.sources.hrpeak:HRPeakAdapter",
     "baykar": "internhunt.sources.baykar:BaykarAdapter",
     "pagewatcher": "internhunt.sources.pagewatcher:PageWatcherAdapter",
 }

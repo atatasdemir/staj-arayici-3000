@@ -238,6 +238,8 @@ def _fetch_source(
             extra_kwargs["companies"] = cfg.kockariyerim_companies
         elif source_id == "hirex" and _accepts(adapter_cls, "orgs"):
             extra_kwargs["orgs"] = cfg.hirex_orgs
+        elif source_id == "hrpeak" and _accepts(adapter_cls, "sites"):
+            extra_kwargs["sites"] = cfg.hrpeak_sites
         elif source_id == "baykar" and _accepts(adapter_cls, "db"):
             extra_kwargs["db"] = db
         http = HttpClient(cfg.delay_min, cfg.delay_max)
