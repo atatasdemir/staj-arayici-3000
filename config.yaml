@@ -57,21 +57,34 @@ sources:
   kampusum: true
   eleman: true
   youthside: true
+  kockariyerim: true
+  hirex: true
+  baykar: true
   pagewatcher: true
 
 # Youthside/talentpickup company slugs (https://talentpickup.co/<slug>/ilanlar).
 youthside_slugs:
   - anadolu-isuzu
 
+# Koç Kariyerim (kockariyerim.com): open positions of every Koç Group company
+# (Ford Otosan, Tofaş, Tüpraş, Otokar, TürkTraktör, Arçelik/Beko, ...). Only
+# internships are kept. Empty list = all companies; otherwise card names as
+# shown on the site, e.g. [Ford Otosan, Tofaş, Otokar].
+kockariyerim_companies: []
+
+# Hirex career pages (https://app.gethirex.com/o/<slug>/); Mercedes-Benz Türk
+# posts its Summer Stars / PEP internships there.
+hirex_orgs:
+  - mercedes-benz-turk
+
 # Generic career-page watcher entries: {name, url, optional css_selector}.
 # Seeded with verified company career URLs in milestone 6.
 watchers:
-  - name: Ford Otosan
-    url: https://fordotosan.onenewone.com/
-  - name: Mercedes-Benz Türk
-    url: https://careers.mercedesbenzturk.com.tr/content/Staj-Programlari/?locale=tr_TR
-  - name: TOFAŞ
-    url: https://kariyer.tofas.com.tr/
+  # Companies whose listings now come from an adapter were removed here:
+  # Ford Otosan, TOFAŞ, Tüpraş, Otokar, TürkTraktör -> kockariyerim;
+  # Mercedes-Benz Türk -> hirex; Baykar -> baykar; Brisa -> youthall;
+  # Kordsa -> linkedin. Karsan only has a general application form.
+  # The ones below have no job list yet (application windows only).
   - name: Oyak Renault
     url: https://www.oyak-renault.com/kariyer-firsatlari
   - name: TUSAŞ
@@ -80,22 +93,8 @@ watchers:
     url: https://www.aselsan.com/tr/ayetenekyazstaji
   - name: Roketsan
     url: https://kariyer.roketsan.com.tr/
-  - name: Baykar
-    url: https://kariyer.baykartech.com/tr/staj/
-  - name: Tüpraş
-    url: https://www.tupras.com.tr/tr/nextremers
-  - name: Brisa
-    url: https://www.brisa.com.tr/brisali-olmak/is-firsatlari/staj-ilanlarimiz/
-  - name: Kordsa
-    url: https://kordsa.com/tr/kariyer
-  - name: Otokar
-    url: https://www.otokar.com.tr/insan-kaynaklari-kariyer/aramiza-katilin
   - name: FNSS
     url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
-  - name: TürkTraktör
-    url: https://www.turktraktor.com.tr/insan-ve-kultur/test-drive
-  - name: Karsan
-    url: https://www.karsan.com/tr/kurumsal/kariyer/staj-ve-is-basvurusu
     
 # Relevance filter (relevance.py): every listing gets a score from its title
 # (makine/üretim/kalite... up; yazılım/pazarlama/finans/part time... down) and a

@@ -168,6 +168,8 @@ class Config:
     config_path: Path | None = field(default=None)
     max_workers: int = 4
     relevance: RelevanceRules = field(default_factory=RelevanceRules)
+    kockariyerim_companies: list[str] = field(default_factory=list)
+    hirex_orgs: list[str] = field(default_factory=lambda: ["mercedes-benz-turk"])
     linkedin: LinkedInSettings = field(default_factory=LinkedInSettings)
 
     def to_public_dict(self) -> dict:
@@ -185,6 +187,8 @@ class Config:
             "auth_configured": bool(self.auth_password),
             "sources": self.sources,
             "youthside_slugs": self.youthside_slugs,
+            "kockariyerim_companies": self.kockariyerim_companies,
+            "hirex_orgs": self.hirex_orgs,
             "watchers": self.watchers,
             "seed_demo_data": self.seed_demo_data,
             "relevance": {
@@ -317,6 +321,8 @@ def load_config(path: Path | str | None = None) -> Config:
     if not isinstance(reminders, list):
         raise ValueError("config.yaml: reminders must be a list")
     youthside_slugs = _str_list(data.get("youthside_slugs"), cfg.youthside_slugs)
+    kockariyerim_companies = _str_list(data.get("kockariyerim_companies"), cfg.kockariyerim_companies)
+    hirex_orgs = _str_list(data.get("hirex_orgs"), cfg.hirex_orgs)
     watchers = data.get("watchers", cfg.watchers)
     if not isinstance(watchers, list):
         raise ValueError("config.yaml: watchers must be a list")
@@ -394,6 +400,8 @@ def load_config(path: Path | str | None = None) -> Config:
         max_workers=max_workers,
         sources=sources,
         youthside_slugs=youthside_slugs,
+        kockariyerim_companies=kockariyerim_companies,
+        hirex_orgs=hirex_orgs,
         watchers=list(watchers),
         seed_demo_data=seed_demo_data,
         relevance=relevance,

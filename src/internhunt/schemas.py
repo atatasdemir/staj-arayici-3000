@@ -121,6 +121,8 @@ class ConfigOut(BaseModel):
     auth_configured: bool
     sources: dict[str, bool]
     youthside_slugs: list[str]
+    kockariyerim_companies: list[str] = Field(default_factory=list)
+    hirex_orgs: list[str] = Field(default_factory=list)
     watchers: list[dict]
     seed_demo_data: bool
     relevance: dict = Field(default_factory=dict, description="Relevance filter: enabled, threshold")

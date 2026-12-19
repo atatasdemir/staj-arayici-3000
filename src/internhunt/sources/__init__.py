@@ -20,6 +20,9 @@ SOURCE_LABELS: dict[str, str] = {
     "kampusum": "Kampüsüm",
     "eleman": "Eleman.net",
     "youthside": "Youthside",
+    "kockariyerim": "Koç Kariyerim",
+    "hirex": "Hirex (Mercedes-Benz Türk)",
+    "baykar": "Baykar",
     "pagewatcher": "Sayfa izleyici",
 }
 
@@ -29,10 +32,14 @@ SOURCE_LABELS: dict[str, str] = {
 # Disabled by default: youthall (ToS prohibits scraping), kariyernet (WAF/terms
 # unverifiable), linkedin (robots/UA prohibit scraping), anbean (terms 404 /
 # unverifiable), kampusum (content-signal restrictions; terms no explicit
-# scraping ban found but not fully verified), eleman (terms 404 / unverifiable).
+# scraping ban found but not fully verified), eleman (terms 404 / unverifiable),
+# kockariyerim, hirex, baykar (robots.txt allows; no terms of use found).
 DEFAULT_SOURCES: dict[str, bool] = {
     source_id: source_id
-    not in ("youthall", "kariyernet", "linkedin", "anbean", "kampusum", "eleman")
+    not in (
+        "youthall", "kariyernet", "linkedin", "anbean", "kampusum", "eleman",
+        "kockariyerim", "hirex", "baykar",
+    )
     for source_id in SOURCE_LABELS
 }
 
@@ -45,6 +52,9 @@ ADAPTERS: dict[str, str] = {
     "kampusum": "internhunt.sources.kampusum:KampusumAdapter",
     "eleman": "internhunt.sources.eleman:ElemanAdapter",
     "youthside": "internhunt.sources.youthside:YouthsideAdapter",
+    "kockariyerim": "internhunt.sources.kockariyerim:KocKariyerimAdapter",
+    "hirex": "internhunt.sources.hirex:HirexAdapter",
+    "baykar": "internhunt.sources.baykar:BaykarAdapter",
     "pagewatcher": "internhunt.sources.pagewatcher:PageWatcherAdapter",
 }
 
