@@ -97,6 +97,32 @@ watchers:
   - name: Karsan
     url: https://www.karsan.com/tr/kurumsal/kariyer/staj-ve-is-basvurusu
     
+# Relevance filter (relevance.py): every listing gets a score from its title
+# (makine/üretim/kalite... up; yazılım/pazarlama/finans/part time... down) and a
+# small bonus when the description asks for makine mühendisliği. Listings below
+# `threshold` are hidden on the Listings page ("Alakasızları göster" shows them).
+# Starred listings and ones you saved/applied to are never hidden.
+#   positive / negative: extra title terms, plain (weight 3) or {term, weight}
+#   ignore: built-in terms to drop, e.g. [sustainability]
+relevance:
+  enabled: true
+  threshold: 0
+  positive: []
+  negative: []
+  ignore: []
+
+# LinkedIn pacing. Logged-out search is rate limited by volume, so each run
+# sends at most `max_searches_per_run` keyword x city searches and the next run
+# continues the rotation. After a 429/authwall LinkedIn is left alone for
+# `cooldown_hours` (other sources still run). This sends fewer requests; it
+# never works around a block.
+linkedin:
+  max_searches_per_run: 5
+  search_delay_seconds:
+    min: 8
+    max: 15
+  cooldown_hours: 6
+
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:
   - name: Ulusal Staj Programı

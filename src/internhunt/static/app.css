@@ -492,6 +492,12 @@ article.card > footer.card-footer {
 .badge-run-failed { background: var(--badge-rejected-bg); color: var(--badge-rejected-text); }
 .badge-watch,
 .badge-run-partial { background: var(--badge-warning-bg); color: var(--badge-warning-text); }
+/* Relevance (relevance.py): reuse the semantic status colours. */
+.badge-relevant { background: var(--badge-applied-bg); color: var(--badge-applied-text); }
+.badge-unsure,
+.badge-irrelevant { background: var(--badge-muted-bg); color: var(--badge-muted-text); }
+.card-irrelevant { opacity: 0.6; }
+.relevance-reasons { margin-top: 0.25rem; }
 
 /* ------------------------------------------------------------ star & copy */
 

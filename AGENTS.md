@@ -72,6 +72,7 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 │   ├── security.py          # BasicAuthMiddleware (password gate) + bind-address guard
 │   ├── schemas.py           # pydantic response/request models
 │   ├── fake.py              # demo listings + demo scrape runs (`seed-demo` only)
+│   ├── relevance.py         # read-time relevance score + hiding of off-topic listings
 │   ├── sources/             # base (interface+HttpClient), youthall adapter, registry
 │   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, settings
 │   └── static/              # pico.min.css, htmx.min.js (vendored), app.css
@@ -156,6 +157,17 @@ A live DB inspection showed two sources flooding the DB with irrelevant listings
 - **LinkedIn post-filters run twice** (on card data before any detail fetch, then on the merged listing): `has_internship_signal()` requires an internship word in the **title** (drops `Tesis Müdürü`, `Parts Production Manager`, …) and `location_ok()` keeps only configured cities / country-level TR / `Uzaktan, Türkiye` — a foreign country name anywhere in the location (`Birleşik Devletler`, `United States`, `Almanya`, …) rejects outright, whatever the config. Cards parsed but all filtered → empty list + warning (not an error), with separate drop counts logged.
 - **Live re-check**: LinkedIn stayed 429-walled from this environment (clear `SourceError`, no bypass), so `f_E`/location scoping are verified via MockTransport; eleman GET-form behavior was verified live with one polite request per URL. Diagnostics are throwaway scripts — delete them before finishing.
 
+## Relevance filter + LinkedIn pacing gotchas (Dec 2026)
+
+A live DB had 69 open listings, ~48 of them off-topic (marketing, software, finance, HR, part-time "working student" roles), and LinkedIn hit 429 on the 7th of 12 searches every run.
+
+- **Relevance is computed at read time, never stored** (`relevance.py`). `query_listings()` wraps `db.list_listings()` for the UI, `/api/listings` and the CSV export: it scores every row, hides `score < relevance.threshold` unless `show_irrelevant=true`, and handles `sort=relevance` in Python (the DB layer never sees either key). Changing the term lists in `config.yaml` re-scores the whole DB on the next request; scrapers keep storing everything.
+- Title terms carry the weight; the description only adds a capped +2 when it names makine/mechanical engineering (generic "all departments" programs float up, but a long text can never rescue a marketing title). "Not a summer internship" terms (part time, working student, uzun dönem, long term, 6 months, MYO) subtract 2-3: a zorunlu staj is a full-time summer internship.
+- Matching is on Turkish-folded text at word starts (suffixes still match); terms of 3 letters or less (`it`, `hr`, `ai`, `qa`, `rf`, `bd`) are whole-word only, and a space in a term also matches `-`/`_`/`/`. Never add a short term without that guard: "it" is in "with".
+- Page changes, starred listings and statuses saved/applied/interview/rejected are never hidden. `ListingOut` carries `relevance` (null for page changes), `relevance_reasons`, `relevant`; `ListingListOut.hidden` counts what was filtered out.
+- **LinkedIn pacing** (config `linkedin:`, `LinkedInSettings`): with `db` + `settings` (the engine passes both, only if the adapter's `__init__` accepts them, so test doubles still work) a run sends at most `max_searches_per_run` searches, `search_delay_seconds` apart, starting at the cursor in the `source_state` table (`next_query`); the blocked query is first next run. A block also writes `blocked_until` (`cooldown_hours`); runs inside it send nothing, return `[]` with `skip_expiry`, and log a warning. A run that does not cover every query sets `skip_expiry`, so with the default budget LinkedIn listings are not expired by the engine. Cards whose URL (or source URL) is already stored with a description get no `/jobs/view/` fetch. Without `db`/`settings` the adapter behaves as before (all queries, 4-8 s). This only sends fewer requests; it is not a workaround.
+- Don't verify against a copy of a real DB with `create_app()` and a low `catch_up_hours`: the startup catch-up spawns the real CLI, which loads `config.yaml` (not your config object) and can scrape live sites. Use `catch_up_hours` large or the API/DB directly.
+
 ## Portable .exe gotchas (verified on a real build, Dec 2026)
 
 - **Three different directories when frozen**: shipped read-only files are under `sys._MEIPASS/internhunt` (`assets_dir()`), `config.yaml` and `data/` live beside the .exe (`runtime_dir()`), and the CWD can be anything. Never open a shipped file via `__file__` or a relative path. Unfrozen, `runtime_dir()` is the CWD if it has a `config.yaml`, else the project root.
@@ -213,7 +225,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
 - Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); kariyer.net fixtures live in `tests/fixtures/kariyernet_*.html` (search cards, detail pages, empty state); youthside fixtures are the real redesigned talentpickup pages (`youthside_search.html`, `youthside_detail.html`). `httpx.MockTransport` simulates the network in adapter tests (including pagination, country-level location, and the LinkedIn detail circuit-breaker).
-- Current suite: **531 tests** (`uv run pytest -q`).
+- Current suite: **572 tests** (`uv run pytest -q`).
 
 ## Milestones (stop after each, let the user review)
 

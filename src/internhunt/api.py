@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import Response as RawResponse
 
 from internhunt.db import Database
+from internhunt.relevance import annotate, query_listings
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
@@ -44,7 +45,7 @@ CSV_COLUMNS = [
     "id", "kind", "title", "company", "location", "sources", "source_urls",
     "url", "apply_url", "posted_date", "deadline", "employment_type",
     "description", "contact_email", "contact_phone", "company_url",
-    "first_seen", "last_seen", "status", "notes", "starred",
+    "first_seen", "last_seen", "status", "notes", "starred", "relevance",
 ]
 
 
@@ -60,7 +61,11 @@ def listing_filters(
     new_only: Annotated[bool, Query(description="only status=new")] = False,
     since: Annotated[str | None, Query(description="only listings with first_seen since ISO timestamp")] = None,
     starred: bool | None = None,
-    sort: Annotated[str, Query(description="first_seen|last_seen|posted_date|deadline|title|company")]
+    show_irrelevant: Annotated[
+        bool,
+        Query(description="also return listings the relevance filter hides (score below relevance.threshold)"),
+    ] = False,
+    sort: Annotated[str, Query(description="first_seen|last_seen|posted_date|deadline|title|company|relevance")]
     = "first_seen",
     order: Annotated[str, Query(description="asc|desc")] = "desc",
 ) -> dict:
@@ -73,12 +78,17 @@ def listing_filters(
         "new_only": new_only,
         "since": since,
         "starred": starred,
+        "show_irrelevant": show_irrelevant,
         "sort": sort,
         "order": order,
     }
 
 
 FiltersDep = Annotated[dict, Depends(listing_filters)]
+
+
+def _rules(request: Request):
+    return request.app.state.config.relevance
 
 
 def _get_or_404(db: Database, listing_id: int) -> dict:
@@ -93,14 +103,14 @@ def _get_or_404(db: Database, listing_id: int) -> dict:
 
 @api_router.get("/listings", response_model=ListingListOut, tags=["listings"])
 def api_list_listings(request: Request, filters: Annotated[dict, Depends(listing_filters)]) -> dict:
-    items = _db(request).list_listings(**filters)
-    return {"total": len(items), "items": items}
+    items, hidden = query_listings(_db(request), _rules(request), filters)
+    return {"total": len(items), "hidden": hidden, "items": items}
 
 
 @api_router.get("/listings/export", tags=["listings"])
 def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
     """CSV export of the current filtered view (UTF-8 BOM for Excel)."""
-    items = _db(request).list_listings(**filters)
+    items, _ = query_listings(_db(request), _rules(request), filters)
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(CSV_COLUMNS)
@@ -112,6 +122,8 @@ def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
                 value = json.dumps(value, ensure_ascii=False)
             elif column == "starred":
                 value = "1" if value else "0"
+            elif column == "relevance" and value is None:
+                value = ""
             row.append(value if value is not None else "")
         writer.writerow(row)
     # utf-8-sig so Turkish characters survive Excel's default encoding.
@@ -125,7 +137,7 @@ def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
 
 @api_router.get("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])
 def api_get_listing(request: Request, listing_id: int) -> dict:
-    return _get_or_404(_db(request), listing_id)
+    return annotate(_get_or_404(_db(request), listing_id), _rules(request))
 
 
 @api_router.post("/listings/import-url", response_model=ListingImportOut, tags=["listings"])
@@ -149,6 +161,7 @@ def api_import_listing_url(request: Request, payload: ListingImportIn) -> dict:
     listing = db.get_listing(listing_id)
     if listing is None:
         raise HTTPException(status_code=500, detail="imported listing could not be loaded")
+    annotate(listing, _rules(request))
     return {"listing": listing, "source": imported.source, "created": existing is None}
 
 
@@ -169,7 +182,7 @@ def api_patch_listing(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     # Lets HTMX regions on the page refresh themselves (ignored by plain clients).
     response.headers["HX-Trigger"] = "listingsChanged"
-    return updated
+    return annotate(updated, _rules(request))
 
 
 # ---------------------------------------------------------------------- scrape

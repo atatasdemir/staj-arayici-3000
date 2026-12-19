@@ -89,6 +89,16 @@ CREATE TABLE IF NOT EXISTS pagewatchers (
     updated_at TEXT NOT NULL
 );
 
+-- Small per-source key/value state that must survive between scrape runs
+-- (e.g. LinkedIn's query rotation cursor and rate-limit cooldown).
+CREATE TABLE IF NOT EXISTS source_state (
+    source TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (source, key)
+);
+
 CREATE TABLE IF NOT EXISTS scrape_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     triggered_by TEXT NOT NULL
@@ -182,6 +192,7 @@ def parse_listing_filters(params) -> dict:
         "status": status or None,
         "new_only": bool(tri("new_only")),
         "starred": tri("starred"),
+        "show_irrelevant": bool(tri("show_irrelevant")),
         "sort": text("sort") or "first_seen",
         "order": text("order") or "desc",
     }
@@ -258,6 +269,36 @@ class Database:
         if row is None:
             return None
         return (row["last_hash"], row["last_text"])
+
+    def get_source_state(self, source: str, key: str) -> str | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT value FROM source_state WHERE source = ? AND key = ?",
+                (source, key),
+            ).fetchone()
+        return row["value"] if row else None
+
+    def set_source_state(self, source: str, key: str, value: str) -> None:
+        with self.connection() as conn:
+            conn.execute(
+                """INSERT INTO source_state (source, key, value, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(source, key) DO UPDATE
+                     SET value = excluded.value, updated_at = excluded.updated_at""",
+                (source, key, value, utcnow()),
+            )
+
+    def has_description_for_url(self, url: str) -> bool:
+        """True when a stored listing with this URL (or source URL) already has a description."""
+        if not url:
+            return False
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM listings WHERE description <> '' "
+                "AND (url = ? OR source_urls LIKE ?) LIMIT 1",
+                (url, f'%"{url}"%'),
+            ).fetchone()
+        return row is not None
 
     # ---------------------------------------------------------------- listings
 

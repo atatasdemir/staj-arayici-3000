@@ -1,0 +1,7 @@
+{# Relevance badge for listing `l` (see relevance.py). #}
+{% if l.relevance is not none %}
+{% if not l.relevant %}<span class="badge badge-irrelevant" title="{{ l.relevance_reasons | join(', ') }}">Alakasız ({{ l.relevance }})</span>
+{% elif l.relevance >= 2 %}<span class="badge badge-relevant" title="{{ l.relevance_reasons | join(', ') }}">Uygun ({{ l.relevance }})</span>
+{% else %}<span class="badge badge-unsure" title="{{ l.relevance_reasons | join(', ') or 'Başlıkta bölüm ipucu yok' }}">Belirsiz</span>
+{% endif %}
+{% endif %}

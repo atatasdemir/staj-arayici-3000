@@ -23,6 +23,7 @@ from pathlib import Path
 
 import yaml
 
+from internhunt.relevance import RelevanceRules
 from internhunt.sources import DEFAULT_SOURCES
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -102,6 +103,53 @@ def ensure_config_file() -> None:
 
 
 @dataclass(frozen=True)
+class LinkedInSettings:
+    """Pacing for the LinkedIn adapter (config.yaml ``linkedin:``).
+
+    LinkedIn rate limits logged-out search by volume, so a run sends at most
+    ``max_searches_per_run`` keyword/city searches and the next run continues
+    where this one stopped. After a block (429/403/999/authwall) LinkedIn is
+    left alone for ``cooldown_hours``.
+    """
+
+    max_searches_per_run: int = 5
+    search_delay_min: float = 8.0
+    search_delay_max: float = 15.0
+    cooldown_hours: float = 6.0
+
+    def to_public_dict(self) -> dict:
+        return {
+            "max_searches_per_run": self.max_searches_per_run,
+            "search_delay_seconds": {"min": self.search_delay_min, "max": self.search_delay_max},
+            "cooldown_hours": self.cooldown_hours,
+        }
+
+
+def _linkedin_settings(data) -> LinkedInSettings:
+    if data is None:
+        return LinkedInSettings()
+    if not isinstance(data, dict):
+        raise ValueError("config.yaml: linkedin must be a mapping")
+    default = LinkedInSettings()
+    delay = data.get("search_delay_seconds") or {}
+    if not isinstance(delay, dict):
+        raise ValueError("config.yaml: linkedin.search_delay_seconds must be a mapping with min/max")
+    settings = LinkedInSettings(
+        max_searches_per_run=int(data.get("max_searches_per_run", default.max_searches_per_run)),
+        search_delay_min=float(delay.get("min", default.search_delay_min)),
+        search_delay_max=float(delay.get("max", default.search_delay_max)),
+        cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
+    )
+    if settings.max_searches_per_run < 1:
+        raise ValueError("linkedin.max_searches_per_run must be >= 1")
+    if not 0 <= settings.search_delay_min <= settings.search_delay_max:
+        raise ValueError("linkedin.search_delay_seconds: need 0 <= min <= max")
+    if settings.cooldown_hours < 0:
+        raise ValueError("linkedin.cooldown_hours must be >= 0")
+    return settings
+
+
+@dataclass(frozen=True)
 class Config:
     keywords: list[str]
     cities: list[str]
@@ -119,6 +167,8 @@ class Config:
     seed_demo_data: bool
     config_path: Path | None = field(default=None)
     max_workers: int = 4
+    relevance: RelevanceRules = field(default_factory=RelevanceRules)
+    linkedin: LinkedInSettings = field(default_factory=LinkedInSettings)
 
     def to_public_dict(self) -> dict:
         """JSON-safe view for the API/UI: reveals only whether a password is set."""
@@ -137,6 +187,11 @@ class Config:
             "youthside_slugs": self.youthside_slugs,
             "watchers": self.watchers,
             "seed_demo_data": self.seed_demo_data,
+            "relevance": {
+                "enabled": self.relevance.enabled,
+                "threshold": self.relevance.threshold,
+            },
+            "linkedin": self.linkedin.to_public_dict(),
             "config_path": str(self.config_path) if self.config_path else None,
         }
 
@@ -286,6 +341,8 @@ def load_config(path: Path | str | None = None) -> Config:
         sources.update({str(k): bool(v) for k, v in yaml_sources.items()})
 
     seed_demo_data = bool(data.get("seed_demo_data", cfg.seed_demo_data))
+    relevance = RelevanceRules.from_config(data.get("relevance"))
+    linkedin = _linkedin_settings(data.get("linkedin"))
 
     # --- environment overrides (highest precedence) ---
     if (value := _env("INTERNHUNT_DB_PATH")) is not None:
@@ -339,5 +396,7 @@ def load_config(path: Path | str | None = None) -> Config:
         youthside_slugs=youthside_slugs,
         watchers=list(watchers),
         seed_demo_data=seed_demo_data,
+        relevance=relevance,
+        linkedin=linkedin,
         config_path=path,
     )

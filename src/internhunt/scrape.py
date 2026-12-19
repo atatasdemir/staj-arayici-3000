@@ -19,6 +19,7 @@ Guarantees (see AGENTS.md):
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -204,6 +205,15 @@ def _describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
+def _accepts(adapter_cls: type, *names: str) -> bool:
+    """Whether the adapter's constructor takes these keyword arguments (test doubles may not)."""
+    try:
+        params = inspect.signature(adapter_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return False
+    return all(name in params for name in names)
+
+
 def _fetch_source(
     source_id: str, adapter_cls: type, cfg: Config, db: Database, run_id: int
 ) -> _SourceOutcome:
@@ -221,6 +231,9 @@ def _fetch_source(
         elif source_id == "pagewatcher":
             extra_kwargs["watchers"] = cfg.watchers
             extra_kwargs["db"] = db
+        elif source_id == "linkedin" and _accepts(adapter_cls, "db", "settings"):
+            extra_kwargs["db"] = db
+            extra_kwargs["settings"] = cfg.linkedin
         http = HttpClient(cfg.delay_min, cfg.delay_max)
         adapter = adapter_cls(
             http,
