@@ -18,6 +18,16 @@ Site facts (verified during milestone 4):
   that are kept (card data only, `skip_expiry` set); with no cards at all the
   adapter raises a clear SourceError (recorded in scrape_sources/logs) and the
   "add listing by URL" fallback can be used.
+- Pacing across runs (when the scrape engine passes ``db`` and ``settings``,
+  config ``linkedin:``): a run sends at most ``max_searches_per_run``
+  keyword/city searches, paced ``search_delay_seconds`` apart, and the next run
+  continues the rotation where this one stopped (cursor in ``source_state``),
+  so every query is covered over a few runs instead of the same first queries
+  being sent every time until LinkedIn answers 429. After a block, LinkedIn is
+  not contacted at all for ``cooldown_hours``. Cards whose URL is already
+  stored with a description get no detail fetch, so only new postings cost a
+  ``/jobs/view/`` request. None of this works around a block: it only sends
+  fewer requests.
 - Detail pages: the FIRST HTTP 429/403/999 (never retried) or authwall/checkpoint
   on a `/jobs/view/` page stops all further detail fetches for that run, so the
   rate limit is not deepened. Remaining listings are built from the search card
@@ -43,6 +53,7 @@ import json
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from html import unescape
 from urllib.parse import urlsplit, urlunsplit
 
@@ -552,6 +563,15 @@ def location_ok(location: str, cities: list[str]) -> bool:
     return any(_norm(c) in norm_loc for c in wanted)
 
 
+# source_state keys (table in db.py).
+STATE_NEXT_QUERY = "next_query"
+STATE_BLOCKED_UNTIL = "blocked_until"
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 class LinkedInAdapter(SourceAdapter):
     id = "linkedin"
 
@@ -559,12 +579,73 @@ class LinkedInAdapter(SourceAdapter):
         self,
         http,
         log=None,
-        search_delay: tuple[float, float] = SEARCH_DELAY_SECONDS,
+        search_delay: tuple[float, float] | None = None,
+        db=None,
+        settings=None,
+        now=_now,
     ) -> None:
         super().__init__(http, log=log)
+        if search_delay is None:
+            search_delay = (
+                (settings.search_delay_min, settings.search_delay_max)
+                if settings is not None
+                else SEARCH_DELAY_SECONDS
+            )
         self.search_delay = search_delay
+        # Both optional: without them every query is sent each run (tests, import).
+        self.db = db
+        self.settings = settings
+        self._now = now
         # Set once a search or detail fetch is blocked; then card-only for the run.
         self._details_blocked = False
+        self._cooldown_started = False
+        self._known_details = 0
+
+    # ------------------------------------------------------------ run state
+
+    def _state(self, key: str) -> str | None:
+        return self.db.get_source_state(self.id, key) if self.db is not None else None
+
+    def _set_state(self, key: str, value: str) -> None:
+        if self.db is not None:
+            self.db.set_source_state(self.id, key, value)
+
+    def _cooldown_until(self) -> datetime | None:
+        raw = self._state(STATE_BLOCKED_UNTIL)
+        if not raw:
+            return None
+        try:
+            until = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return until if until > self._now() else None
+
+    def _start_cooldown(self) -> None:
+        """Remember the block so the next runs leave LinkedIn alone (once per run)."""
+        if self._cooldown_started:
+            return
+        self._cooldown_started = True
+        if self.settings is None or self.settings.cooldown_hours <= 0:
+            return
+        until = self._now() + timedelta(hours=self.settings.cooldown_hours)
+        self._set_state(STATE_BLOCKED_UNTIL, until.isoformat(timespec="seconds"))
+        self.log(
+            f"linkedin: rate limited - not contacting LinkedIn again until "
+            f"{until.isoformat(timespec='minutes')} UTC ({self.settings.cooldown_hours:g} h cooldown)",
+            "warning",
+        )
+
+    def _rotate(self, pairs: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], int]:
+        """This run's queries: up to the budget, starting at the stored cursor."""
+        if not pairs:
+            return pairs, 0
+        try:
+            start = int(self._state(STATE_NEXT_QUERY) or 0) % len(pairs)
+        except ValueError:
+            start = 0
+        ordered = pairs[start:] + pairs[:start]
+        budget = self.settings.max_searches_per_run if self.settings is not None else len(pairs)
+        return ordered[:budget], start
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         if not keywords:
@@ -583,7 +664,31 @@ class LinkedInAdapter(SourceAdapter):
         cards: dict[str, Card] = {}
         failures: list[str] = []
         self._details_blocked = False
+        self._cooldown_started = False
         self.skip_expiry = False
+
+        cooldown = self._cooldown_until()
+        if cooldown is not None:
+            # Asking again while still limited only extends the block.
+            self.skip_expiry = True
+            self.log(
+                f"linkedin: skipped this run - still in the rate-limit cooldown until "
+                f"{cooldown.isoformat(timespec='minutes')} UTC; existing LinkedIn listings "
+                "are kept as they are. Use 'Add listing by URL' meanwhile.",
+                "warning",
+            )
+            return []
+
+        all_pairs = pairs
+        pairs, start = self._rotate(all_pairs)
+        if len(pairs) < len(all_pairs):
+            self.log(
+                f"linkedin: sending {len(pairs)} of {len(all_pairs)} search queries this run "
+                f"(linkedin.max_searches_per_run), starting at query {start + 1}; "
+                "the next run continues from there",
+                "info",
+            )
+        completed = 0
         for index, (keyword, location) in enumerate(pairs):
             params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
             if location:
@@ -606,8 +711,11 @@ class LinkedInAdapter(SourceAdapter):
                     self._trip_search_breaker(
                         exc, unsent=len(pairs) - index - 1, kept=len(cards)
                     )
+                    self._start_cooldown()
                     break
+                completed += 1
                 continue
+            completed += 1
             fresh = 0
             for card in found:
                 if card.url not in cards:
@@ -618,9 +726,13 @@ class LinkedInAdapter(SourceAdapter):
                 "info",
             )
 
+        # The blocked query is retried first next run.
+        if all_pairs:
+            self._set_state(STATE_NEXT_QUERY, str((start + completed) % len(all_pairs)))
+
         # A query that failed or was never sent says nothing about whether the
         # listings only it would have found still exist.
-        self.skip_expiry = bool(failures)
+        self.skip_expiry = bool(failures) or len(pairs) < len(all_pairs)
 
         if not cards:
             if failures:
@@ -643,6 +755,7 @@ class LinkedInAdapter(SourceAdapter):
         listings: list[Listing] = []
         dropped_title = 0
         dropped_location = 0
+        self._known_details = 0
         for card in cards.values():
             if not has_internship_signal(card.title):
                 dropped_title += 1
@@ -659,6 +772,12 @@ class LinkedInAdapter(SourceAdapter):
                 continue
             listings.append(listing)
 
+        if self._known_details:
+            self.log(
+                f"linkedin: {self._known_details} card(s) already stored with a description; "
+                "no detail page fetched for them",
+                "info",
+            )
         if dropped_title:
             self.log(
                 f"linkedin: dropped {dropped_title} card(s) without an "
@@ -715,6 +834,11 @@ class LinkedInAdapter(SourceAdapter):
         if self._details_blocked:
             # Already walled once this run - do not hammer /jobs/view/ again.
             return self._listing_from_card(card)
+        if self.db is not None and self.db.has_description_for_url(card.url):
+            # Known posting: the stored description is kept by the upsert
+            # (empty incoming fields never blank out known data).
+            self._known_details += 1
+            return self._listing_from_card(card)
         try:
             response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:
@@ -723,6 +847,8 @@ class LinkedInAdapter(SourceAdapter):
                 "warning",
             )
             self._stop_details_if_blocked(exc)
+            if self._details_blocked and _is_block(exc):
+                self._start_cooldown()
             return self._listing_from_card(card)
         try:
             detail = parse_detail(response.text, str(response.url))
@@ -732,6 +858,8 @@ class LinkedInAdapter(SourceAdapter):
                 "warning",
             )
             self._stop_details_if_blocked(exc)
+            if self._details_blocked and _is_block(exc):
+                self._start_cooldown()
             return self._listing_from_card(card)
         if detail is None:
             self.log(f"no parseable detail content, storing card data only: {card.url}", "warning")

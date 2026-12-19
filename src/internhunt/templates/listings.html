@@ -2,7 +2,7 @@
 {% block title %}İlanlar · InternHunt{% endblock %}
 {% block content %}
 <div class="stack">
-  <h1 class="page-title">İlanlar <small class="meta">({{ listings|length }} sonuç)</small></h1>
+  <h1 class="page-title">İlanlar <small class="meta">({{ listings|length }} sonuç{% if hidden_count %}, {{ hidden_count }} alakasız gizli{% endif %})</small></h1>
 
   <section class="panel" aria-labelledby="filters-title">
     <h2 id="filters-title" class="panel-title">Filtrele</h2>
@@ -32,6 +32,7 @@
       <div class="filter-toggles">
         <label class="toggle"><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Yeni</label>
         <label class="toggle"><input type="checkbox" name="starred" value="true" {% if filters.starred %}checked{% endif %} /> Yıldızlı</label>
+        <label class="toggle" title="Makine mühendisliği yaz stajına uymayan ilanlar (yazılım, pazarlama, finans, yarı zamanlı…) varsayılan olarak gizlenir"><input type="checkbox" name="show_irrelevant" value="true" {% if filters.show_irrelevant %}checked{% endif %} /> Alakasızları göster</label>
         <a class="reset" href="/listings">Sıfırla</a>
       </div>
       <input type="hidden" name="sort" value="{{ filters.sort }}" />

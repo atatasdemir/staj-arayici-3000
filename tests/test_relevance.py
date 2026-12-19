@@ -1,0 +1,147 @@
+"""Relevance scoring/filtering (relevance.py) and how the UI/API use it.
+
+The titles below are real listings from a live database (Dec 2026).
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from internhunt.app import create_app
+from internhunt.config import load_config
+from internhunt.db import Database
+from internhunt.relevance import RelevanceRules, annotate, fold, score
+
+RULES = RelevanceRules()
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Stajyer Makine Mühendisi",
+        "Üretim Planlama Proje Stajyeri 🚀",
+        "Ürün Geliştirme Proje Stajyeri",
+        "Otobüs Üretim Proje Stajyeri",
+        "Engineering Intern - Service",
+        "Intern, Quality Engrg",
+        "Mechanical Design Intern",
+        "Ar-Ge Stajyeri (Makine Tasarım)",
+    ],
+)
+def test_mechanical_titles_are_relevant(title):
+    assert score(title).score >= 2
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Yazılım Stajyeri",
+        "Marketing Intern - Lalamove — İstanbul İş İlanları",
+        "İnsan Kaynakları Stajyeri (Zorunlu)",
+        "Pazarlama ve Sosyal Medya Stajyeri",
+        "2027 Financial Analyst Intern",
+        "Information Technology Intern (6 Months)",
+        "Maliyet Muhasebe Proje Stajyeri 🚀",
+        "Cyber Security Intern",
+        "QA Intern",
+        "Part-Time Working Student (Software Engineer)",
+        "Part Time Working Student (Quality Control Technician) (MYO Student)",
+        "Uzun Dönem İş Geliştirme Stajyeri",
+        "People & Culture Partner HGenius Intern",
+    ],
+)
+def test_off_topic_titles_are_irrelevant(title):
+    assert score(title).score < 0
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Turkcell GNÇYTNK Talent Camp", "Kotalents Gelecek Nesil Stajyer Programı", "Supply Management Intern"],
+)
+def test_generic_programs_are_neutral_not_hidden(title):
+    assert score(title).score == 0
+
+
+def test_short_terms_match_whole_words_only():
+    assert fold("İSTANBUL") == "istanbul"
+    # "it" must not match inside "with"/"Kitchen", "ai" not inside "Maintenance".
+    assert score("Maintenance Intern with Kitchen Team").score > 0
+    assert any("it" == r.split(" ", 1)[1] for r in score("IT Intern").reasons)
+
+
+def test_turkish_suffixes_still_match():
+    assert any("makine" in r for r in score("Makinesi Bölümü Stajı").reasons)
+
+
+def test_description_bonus_is_capped():
+    text = "makine mühendisliği, mechanical engineering, makina mühendisliği"
+    assert score("Staj Programı", text).score == 2
+
+
+def test_protected_listings_are_never_hidden():
+    base = {"title": "Marketing Intern", "description": "", "kind": "listing", "status": "new"}
+    assert annotate(dict(base), RULES)["relevant"] is False
+    assert annotate(dict(base, starred=True), RULES)["relevant"] is True
+    assert annotate(dict(base, status="applied"), RULES)["relevant"] is True
+    page = annotate({"title": "x", "kind": "page_change"}, RULES)
+    assert page["relevant"] is True and page["relevance"] is None
+
+
+def test_config_adds_and_ignores_terms(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "relevance:\n"
+        "  threshold: 2\n"
+        "  positive: [lojistik]\n"
+        "  negative: [{term: tekstil, weight: 9}]\n"
+        "  ignore: [sustainability]\n",
+        encoding="utf-8",
+    )
+    rules = load_config(path).relevance
+    assert rules.threshold == 2
+    assert score("Lojistik Stajyeri", rules=rules).score == 3
+    assert score("Tekstil Stajyeri", rules=rules).score == -9
+    assert score("Sustainability Intern", rules=rules).score == 0
+
+
+def _client_with(tmp_path, titles: list[str]):
+    from internhunt.config import default_config
+
+    cfg = replace(default_config(), db_path=tmp_path / "r.db", seed_demo_data=False)
+    db = Database(cfg.db_path)
+    db.init()
+    for title in titles:
+        db.insert_listing({"title": title, "company": "C", "sources": ["linkedin"]})
+    return TestClient(create_app(cfg))
+
+
+def test_api_hides_irrelevant_by_default(tmp_path):
+    with _client_with(tmp_path, ["Stajyer Makine Mühendisi", "Marketing Intern"]) as client:
+        data = client.get("/api/listings").json()
+        assert [item["title"] for item in data["items"]] == ["Stajyer Makine Mühendisi"]
+        assert data["hidden"] == 1
+        assert data["items"][0]["relevance"] >= 2
+
+        everything = client.get("/api/listings", params={"show_irrelevant": "true"}).json()
+        assert everything["total"] == 2 and everything["hidden"] == 0
+
+
+def test_api_sorts_by_relevance(tmp_path):
+    titles = ["Supply Management Intern", "Stajyer Makine Mühendisi", "Quality Intern"]
+    with _client_with(tmp_path, titles) as client:
+        items = client.get("/api/listings", params={"sort": "relevance"}).json()["items"]
+        assert [item["title"] for item in items][0] == "Stajyer Makine Mühendisi"
+        assert items[-1]["title"] == "Supply Management Intern"
+
+
+def test_ui_shows_hidden_count_and_toggle(tmp_path):
+    with _client_with(tmp_path, ["Stajyer Makine Mühendisi", "Marketing Intern"]) as client:
+        page = client.get("/listings").text
+        assert "1 alakasız gizli" in page
+        assert "Alakasızları göster" in page
+        assert "Marketing Intern" not in page
+        shown = client.get("/listings", params={"show_irrelevant": "true"}).text
+        assert "Marketing Intern" in shown and "Alakasız (" in shown

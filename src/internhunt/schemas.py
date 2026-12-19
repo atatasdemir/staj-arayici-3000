@@ -36,10 +36,20 @@ class ListingOut(BaseModel):
     status: StatusLiteral
     notes: str
     starred: bool
+    relevance: int | None = Field(
+        default=None,
+        description="Fit for a mechanical engineering summer internship (relevance.py); null for page changes",
+    )
+    relevance_reasons: list[str] = Field(default_factory=list, description="Matched terms and their weights")
+    relevant: bool = Field(
+        default=True,
+        description="False when the default listing view hides it (score below relevance.threshold)",
+    )
 
 
 class ListingListOut(BaseModel):
     total: int
+    hidden: int = Field(default=0, description="Listings hidden as irrelevant (see show_irrelevant)")
     items: list[ListingOut]
 
 
@@ -113,6 +123,8 @@ class ConfigOut(BaseModel):
     youthside_slugs: list[str]
     watchers: list[dict]
     seed_demo_data: bool
+    relevance: dict = Field(default_factory=dict, description="Relevance filter: enabled, threshold")
+    linkedin: dict = Field(default_factory=dict, description="LinkedIn pacing: searches per run, delays, cooldown")
     config_path: str | None = None
 
 

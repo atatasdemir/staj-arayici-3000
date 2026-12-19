@@ -14,7 +14,11 @@
     <p class="badges">
       <span class="badge badge-{{ listing.status }}">{{ status_labels.get(listing.status, listing.status) }}</span>
       {% if listing.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
+      {% with l = listing %}{% include "_relevance_badge.html" %}{% endwith %}
     </p>
+    {% if listing.relevance_reasons %}
+    <p class="meta relevance-reasons">Uygunluk puanı {{ listing.relevance }}: {{ listing.relevance_reasons | join(", ") }}</p>
+    {% endif %}
     <div class="detail-actions">
       <form hx-post="/listings/{{ listing.id }}/status"
             hx-target="#detail-content" hx-swap="outerHTML" hx-trigger="change">

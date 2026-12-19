@@ -24,6 +24,7 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
+from internhunt.relevance import annotate, query_listings
 from internhunt.formatting import format_description, unescape_text
 from internhunt.sources import SOURCE_LABELS
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
@@ -40,6 +41,7 @@ from internhunt.sources import ADAPTERS
 
 
 SORT_LABELS: dict[str, str] = {
+    "relevance": "Uygunluk",
     "first_seen": "İlk görülme",
     "posted_date": "İlan tarihi",
     "deadline": "Son başvuru",
@@ -74,9 +76,11 @@ def _sort_links(filters: dict) -> list[dict]:
     return links
 
 
-def _list_context(db: Database, filters: dict) -> dict:
+def _list_context(db: Database, cfg: Config, filters: dict) -> dict:
+    listings, hidden = query_listings(db, cfg.relevance, filters)
     return {
-        "listings": db.list_listings(**filters),
+        "listings": listings,
+        "hidden_count": hidden,
         "filters": filters,
         "sort_links": _sort_links(filters),
         "filter_qs": urlencode({k: v for k, v in filters.items() if v}),
@@ -172,6 +176,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.templates = templates
 
     def render(request: Request, name: str, context: dict, status_code: int = 200) -> HTMLResponse:
+        if context.get("listing"):
+            annotate(context["listing"], app.state.config.relevance)
         return templates.TemplateResponse(request, name, context, status_code=status_code)
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
@@ -200,7 +206,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.get("/listings", response_class=HTMLResponse, include_in_schema=False)
     def listings_page(request: Request) -> HTMLResponse:
         filters = parse_listing_filters(request.query_params)
-        context = _list_context(app.state.db, filters)
+        context = _list_context(app.state.db, app.state.config, filters)
         name = "_listing_list.html" if _is_htmx(request) else "listings.html"
         return render(request, name, context)
 
@@ -226,7 +232,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         # The filter form is hx-include'd by the star button, so the list is
         # re-rendered with the filters the user is currently looking at.
         filters = parse_listing_filters(await request.form())
-        return render(request, "_listing_list.html", _list_context(db, filters))
+        return render(request, "_listing_list.html", _list_context(db, app.state.config, filters))
 
     @app.post("/listings/{listing_id}/status", response_class=HTMLResponse, include_in_schema=False)
     async def set_status(request: Request, listing_id: int) -> HTMLResponse:
