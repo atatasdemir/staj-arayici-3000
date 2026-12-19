@@ -32,6 +32,10 @@
     </ul>
     <h3>Youthside şirketleri (slug)</h3>
     <p>{{ pub.youthside_slugs | join(', ') if pub.youthside_slugs else '-' }}</p>
+    <h3>Koç Kariyerim şirketleri</h3>
+    <p>{{ pub.kockariyerim_companies | join(', ') if pub.kockariyerim_companies else 'Tüm Koç Grubu şirketleri' }}</p>
+    <h3>Hirex şirketleri (slug)</h3>
+    <p>{{ pub.hirex_orgs | join(', ') if pub.hirex_orgs else '-' }}</p>
     <h3>Sayfa izleyici</h3>
     <p>{{ pub.watchers | length }} giriş - config.yaml'da tanımlı.</p>
   </section>

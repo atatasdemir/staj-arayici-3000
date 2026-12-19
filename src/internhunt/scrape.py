@@ -234,6 +234,12 @@ def _fetch_source(
         elif source_id == "linkedin" and _accepts(adapter_cls, "db", "settings"):
             extra_kwargs["db"] = db
             extra_kwargs["settings"] = cfg.linkedin
+        elif source_id == "kockariyerim" and _accepts(adapter_cls, "companies"):
+            extra_kwargs["companies"] = cfg.kockariyerim_companies
+        elif source_id == "hirex" and _accepts(adapter_cls, "orgs"):
+            extra_kwargs["orgs"] = cfg.hirex_orgs
+        elif source_id == "baykar" and _accepts(adapter_cls, "db"):
+            extra_kwargs["db"] = db
         http = HttpClient(cfg.delay_min, cfg.delay_max)
         adapter = adapter_cls(
             http,
