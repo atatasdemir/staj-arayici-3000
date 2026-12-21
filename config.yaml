@@ -59,6 +59,8 @@ sources:
   youthside: true
   kockariyerim: true
   hirex: true
+  tusas: true
+  hrpeak: true
   baykar: true
   pagewatcher: true
 
@@ -77,6 +79,10 @@ kockariyerim_companies: []
 hirex_orgs:
   - mercedes-benz-turk
 
+# HRPeak career portals (site roots; the adapter reads <root>/jobs).
+hrpeak_sites:
+  - https://kariyer.roketsan.com.tr
+
 # Generic career-page watcher entries: {name, url, optional css_selector}.
 # Seeded with verified company career URLs in milestone 6.
 watchers:
@@ -84,31 +90,14 @@ watchers:
   # Ford Otosan, TOFAŞ, Tüpraş, Otokar, TürkTraktör -> kockariyerim;
   # Mercedes-Benz Türk -> hirex; Baykar -> baykar; Brisa -> youthall;
   # Kordsa -> linkedin. Karsan only has a general application form.
-  # The ones below have no job list yet (application windows only).
-  - name: Oyak Renault
-    url: https://www.oyak-renault.com/kariyer-firsatlari
-  - name: TUSAŞ
-    url: https://kariyer.tusas.com/sky
+  # TUSAŞ -> tusas; Roketsan -> hrpeak. Oyak Renault's page only links to
+  # the Renault Group Workday board (no Türkiye jobs in Dec 2026) and says
+  # student programs go to youth platforms, so it was dropped too.
+  # The ones below have no job list (application windows only).
   - name: ASELSAN
     url: https://www.aselsan.com/tr/ayetenekyazstaji
-  - name: Roketsan
-    url: https://kariyer.roketsan.com.tr/
   - name: FNSS
     url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
-    
-# Relevance filter (relevance.py): every listing gets a score from its title
-# (makine/üretim/kalite... up; yazılım/pazarlama/finans/part time... down) and a
-# small bonus when the description asks for makine mühendisliği. Listings below
-# `threshold` are hidden on the Listings page ("Alakasızları göster" shows them).
-# Starred listings and ones you saved/applied to are never hidden.
-#   positive / negative: extra title terms, plain (weight 3) or {term, weight}
-#   ignore: built-in terms to drop, e.g. [sustainability]
-relevance:
-  enabled: true
-  threshold: 0
-  positive: []
-  negative: []
-  ignore: []
 
 # LinkedIn pacing. Logged-out search is rate limited by volume, so each run
 # sends at most `max_searches_per_run` keyword x city searches and the next run

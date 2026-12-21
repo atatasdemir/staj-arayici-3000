@@ -36,6 +36,8 @@
     <p>{{ pub.kockariyerim_companies | join(', ') if pub.kockariyerim_companies else 'Tüm Koç Grubu şirketleri' }}</p>
     <h3>Hirex şirketleri (slug)</h3>
     <p>{{ pub.hirex_orgs | join(', ') if pub.hirex_orgs else '-' }}</p>
+    <h3>HRPeak kariyer siteleri</h3>
+    <p>{{ pub.hrpeak_sites | join(', ') if pub.hrpeak_sites else '-' }}</p>
     <h3>Sayfa izleyici</h3>
     <p>{{ pub.watchers | length }} giriş - config.yaml'da tanımlı.</p>
   </section>
