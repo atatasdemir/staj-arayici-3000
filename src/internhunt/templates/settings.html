@@ -1,56 +1,43 @@
 {% extends "base.html" %}
 {% block title %}Ayarlar · InternHunt{% endblock %}
 {% block content %}
-<div class="stack">
-  <div>
-    <h1 class="page-title">Ayarlar</h1>
-    <p class="meta">
-      Salt okunur görünüm: etkin yapılandırma (config.yaml + <code>INTERNHUNT_*</code>
-      ortam değişkenleri). Ayar düzenleme henüz eklenmedi.
-    </p>
-  </div>
+<h1 class="page-title">Ayarlar</h1>
+<p class="meta page-lead">Salt okunur. Değiştirmek için <code>config.yaml</code> dosyasını düzenle ve uygulamayı yeniden başlat.</p>
 
+<div class="stack">
   <section class="panel" aria-labelledby="search-title">
     <h2 id="search-title" class="panel-title">Arama</h2>
     <h3>Anahtar kelimeler</h3>
-    <ul>
-      {% for keyword in pub.keywords %}<li>{{ keyword }}</li>{% endfor %}
-    </ul>
+    <ul class="chips">{% for keyword in pub.keywords %}<li>{{ keyword }}</li>{% endfor %}</ul>
     <h3>Şehirler</h3>
-    <ul>
-      {% for city in pub.cities %}<li>{{ city }}</li>{% endfor %}
-    </ul>
+    <ul class="chips">{% for city in pub.cities %}<li>{{ city }}</li>{% endfor %}</ul>
   </section>
 
   <section class="panel" aria-labelledby="sources-title">
     <h2 id="sources-title" class="panel-title">Kaynaklar</h2>
-    <ul class="source-toggles">
-      {% for sid, enabled in pub.sources.items() %}
-      <li><label><input type="checkbox" {% if enabled %}checked{% endif %} disabled />
-        {{ source_labels.get(sid, sid) }}</label></li>
-      {% endfor %}
-    </ul>
-    <h3>Youthside şirketleri (slug)</h3>
-    <p>{{ pub.youthside_slugs | join(', ') if pub.youthside_slugs else '-' }}</p>
-    <h3>Koç Kariyerim şirketleri</h3>
-    <p>{{ pub.kockariyerim_companies | join(', ') if pub.kockariyerim_companies else 'Tüm Koç Grubu şirketleri' }}</p>
-    <h3>Hirex şirketleri (slug)</h3>
-    <p>{{ pub.hirex_orgs | join(', ') if pub.hirex_orgs else '-' }}</p>
-    <h3>HRPeak kariyer siteleri</h3>
-    <p>{{ pub.hrpeak_sites | join(', ') if pub.hrpeak_sites else '-' }}</p>
-    <h3>Sayfa izleyici</h3>
-    <p>{{ pub.watchers | length }} giriş - config.yaml'da tanımlı.</p>
+    {% include "_source_chips.html" %}
+  </section>
+
+  <section class="panel" aria-labelledby="companies-title">
+    <h2 id="companies-title" class="panel-title">Takip edilen şirketler</h2>
+    <dl class="facts">
+      <div><dt>Youthside</dt><dd>{{ pub.youthside_slugs | join(', ') if pub.youthside_slugs else '-' }}</dd></div>
+      <div><dt>Koç Kariyerim</dt><dd>{{ pub.kockariyerim_companies | join(', ') if pub.kockariyerim_companies else 'Tüm Koç Grubu şirketleri' }}</dd></div>
+      <div><dt>Hirex</dt><dd>{{ pub.hirex_orgs | join(', ') if pub.hirex_orgs else '-' }}</dd></div>
+      <div><dt>HRPeak</dt><dd>{{ pub.hrpeak_sites | join(', ') if pub.hrpeak_sites else '-' }}</dd></div>
+      <div><dt>Sayfa izleyici</dt><dd>{{ pub.watchers | length }} sayfa</dd></div>
+    </dl>
   </section>
 
   <section class="panel" aria-labelledby="system-title">
     <h2 id="system-title" class="panel-title">Sistem</h2>
-    <dl class="meta-bar">
+    <dl class="facts">
+      <div><dt>Otomatik tarama</dt><dd>Son başarılı taramadan {{ pub.catch_up_hours }} saat sonra, uygulama açılırken</dd></div>
+      <div><dt>İstekler arası bekleme</dt><dd>{{ pub.delay_seconds.min }}-{{ pub.delay_seconds.max }} sn (rastgele)</dd></div>
+      <div><dt>Parola</dt><dd>{% if pub.auth_configured %}✓ tanımlı (<code>INTERNHUNT_AUTH_PASSWORD</code>){% else %}yok (yalnızca bu bilgisayardan erişim){% endif %}</dd></div>
+      <div><dt>Adres</dt><dd><code>{{ pub.host }}:{{ pub.port }}</code></dd></div>
       <div><dt>Veritabanı</dt><dd><code>{{ pub.db_path }}</code></dd></div>
       <div><dt>Yapılandırma dosyası</dt><dd><code>{{ pub.config_path or '(varsayılanlar)' }}</code></dd></div>
-      <div><dt>Yakalama eşiği</dt><dd>Son başarılı taramadan {{ pub.catch_up_hours }} saat sonra otomatik tarama</dd></div>
-      <div><dt>Arayüz</dt><dd><code>{{ pub.host }}:{{ pub.port }}</code></dd></div>
-      <div><dt>Gecikme</dt><dd>{{ pub.delay_seconds.min }}-{{ pub.delay_seconds.max }} s (rastgele)</dd></div>
-      <div><dt>Parola</dt><dd>{% if pub.auth_configured %}✓ tanımlı (<code>INTERNHUNT_AUTH_PASSWORD</code>){% else %}yok (yalnızca erişim 127.0.0.1){% endif %}</dd></div>
       <div><dt>Demo veri</dt><dd>{% if pub.seed_demo_data %}açık (yeni veritabanlarında){% else %}kapalı{% endif %}</dd></div>
     </dl>
   </section>

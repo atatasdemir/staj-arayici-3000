@@ -1,0 +1,10 @@
+{# `sources`: list of {label, enabled, has_adapter}. Read-only on/off overview. #}
+{% for title, enabled in [("Açık", true), ("Kapalı", false)] %}
+{% set group = sources | selectattr("enabled", "equalto", enabled) | list %}
+{% if group %}
+<h3>{{ title }} <span class="count">{{ group | length }}</span></h3>
+<ul class="chips{% if not enabled %} chips-off{% endif %}">
+  {% for s in group %}<li>{{ s.label }}{% if not s.has_adapter %} <span class="meta">(adapter henüz yok)</span>{% endif %}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endfor %}

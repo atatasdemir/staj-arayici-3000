@@ -16,7 +16,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/static/pico.min.css" />
-  <link rel="stylesheet" href="/static/app.css" />
+  <link rel="stylesheet" href="/static/app.css?v={{ static_version }}" />
   <script src="/static/htmx.min.js" defer></script>
   <link rel="manifest" href="/manifest.webmanifest" />
 </head>
@@ -62,6 +62,36 @@
           if (!saved) root.setAttribute("data-theme", event.matches ? "dark" : "light");
         });
       }
+    })();
+
+    // Filters collapse behind a button on small screens (see .filters-more in app.css).
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest("#filters-toggle");
+      if (!button) return;
+      button.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+    });
+
+    // HTMX re-renders whole lists; keep the sections the user opened or closed that way.
+    (function () {
+      const chosen = new Map();
+      document.addEventListener("click", (event) => {
+        const details = event.target.closest("summary")?.parentElement;
+        if (details?.dataset.keepOpen) chosen.set(details.dataset.keepOpen, !details.open);
+      });
+      document.addEventListener("htmx:afterSwap", () => {
+        document.querySelectorAll("[data-keep-open]").forEach((details) => {
+          const open = chosen.get(details.dataset.keepOpen);
+          if (open !== undefined) details.open = open;
+        });
+      });
+      // A section link also opens its section.
+      document.addEventListener("click", (event) => {
+        const link = event.target.closest(".section-nav a");
+        const target = link && document.querySelector(link.getAttribute("href"));
+        if (!target) return;
+        target.open = true;
+        chosen.set(target.dataset.keepOpen, true);
+      });
     })();
 
     // Copy-to-clipboard buttons (no JS build step).
