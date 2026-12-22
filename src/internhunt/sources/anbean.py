@@ -28,10 +28,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from html import unescape
+from functools import partial
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError, keyword_hit
+from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError, keyword_hit
+from internhunt.sources.parsing import clean_text, html_to_text
 
 BASE_URL = "https://anbeankampus.co"
 LISTING_URL = f"{BASE_URL}/ilanlar/staj-ilanlari/"
@@ -66,8 +67,9 @@ _DESC_BLOCK_RE = re.compile(
 )
 _COMPANY_IMG_ALT_RE = re.compile(r'<img[^>]*alt="([^"]+?)\s+logo"[^>]*>', re.I)
 
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
+
+# Words on either side of a tag stay separate words.
+_clean = partial(clean_text, tag_as=" ")
 
 
 @dataclass(slots=True)
@@ -78,18 +80,6 @@ class Card:
     employment_type: str = ""
     deadline: str | None = None
     closed: bool = False
-
-
-def _clean(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub(" ", raw or ""))).strip()
-
-
-def html_to_text(html: str) -> str:
-    if not html:
-        return ""
-    text = re.sub(r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I)
-    lines = [_WS_RE.sub(" ", unescape(_TAG_RE.sub("", line))).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
 
 
 def parse_deadline(value: str | None) -> str | None:
@@ -270,16 +260,11 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     return Listing(
         title=title,
         company=company,
-        location="",
         url=url,
         apply_url=apply_url,
-        posted_date=None,
         deadline=deadline,
         employment_type="Staj",
         description=description,
-        contact_email="",
-        contact_phone="",
-        company_url="",
     )
 
 
@@ -303,7 +288,7 @@ class AnbeanAdapter(SourceAdapter):
             except SourceError as exc:
                 if page == 1:
                     raise
-                if "HTTP 404" in str(exc):
+                if isinstance(exc, HttpStatusError) and exc.status_code == 404:
                     # No such page = normal end of the paginated list.
                     self.log(f"anbean: end of pagination at page {page}", "info")
                 else:
@@ -387,16 +372,11 @@ class AnbeanAdapter(SourceAdapter):
                 listing = Listing(
                     title=card.title,
                     company=_slug_company(card.url),
-                    location="",
                     url=card.url,
                     apply_url=card.url,
-                    posted_date=None,
                     deadline=card.deadline,
                     employment_type=card.employment_type or "Staj",
                     description=card.snippet,
-                    contact_email="",
-                    contact_phone="",
-                    company_url="",
                 )
             if is_past_deadline(listing.deadline):
                 self.log(f"skip past-deadline listing: {listing.title} ({listing.deadline})", "info")

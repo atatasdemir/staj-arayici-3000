@@ -26,7 +26,6 @@ Site facts (verified live in a browser, Dec 2026):
 
 from __future__ import annotations
 
-import re
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
@@ -38,31 +37,26 @@ from internhunt.sources.base import (
     SourceError,
     has_internship_signal,
 )
+from internhunt.sources.parsing import node_text
 
 BASE_URL = "https://app.gethirex.com"
 INTERNSHIP_TYPE = "INTERNSHIP"
 WORKPLACE_LABELS = {"REMOTE": "Uzaktan", "HYBRID": "Hibrit", "ON_SITE": "Yerinde"}
-
-_WS_RE = re.compile(r"\s+")
 
 
 def org_url(slug: str) -> str:
     return f"{BASE_URL}/o/{slug.strip('/')}/"
 
 
-def _text(node) -> str:
-    return _WS_RE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
-
-
 def _company_from_title(soup: BeautifulSoup) -> str:
-    title = _text(soup.title)
+    title = node_text(soup.title)
     return title.split(" - ")[0].strip() if " - " in title else ""
 
 
 def parse_org(html: str, page_url: str) -> tuple[list[dict], str]:
     """(cards, company name). Raises SourceError when the page is not an org list."""
     soup = BeautifulSoup(html, "html.parser")
-    if not any("Açık İlanlar" in _text(h) for h in soup.find_all(["h1", "h2", "h3"])):
+    if not any("Açık İlanlar" in node_text(h) for h in soup.find_all(["h1", "h2", "h3"])):
         raise SourceError(f"hirex: no 'Açık İlanlar' list on {page_url} - page structure changed")
     company = _company_from_title(soup)
     cards: list[dict] = []
@@ -70,7 +64,7 @@ def parse_org(html: str, page_url: str) -> tuple[list[dict], str]:
         link = card.select_one("a[href]")
         if link is None:
             continue
-        title = _text(link)
+        title = node_text(link)
         if not title:
             continue
         cards.append(
@@ -91,11 +85,11 @@ def parse_detail(html: str) -> dict:
     lines: list[str] = []
     if body is not None:
         for item in body.find_all(["p", "li", "h2", "h3", "h4"]):
-            line = _text(item)
+            line = node_text(item)
             if line:
                 lines.append(("- " if item.name == "li" else "") + line)
     return {
-        "title": _text(soup.find("h1")),
+        "title": node_text(soup.find("h1")),
         "company": _company_from_title(soup),
         "description": "\n".join(lines),
     }

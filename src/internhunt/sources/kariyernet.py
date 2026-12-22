@@ -26,18 +26,16 @@ Site facts (verified live during milestone 3; fixtures in tests/fixtures/):
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
-from html import unescape
 from urllib.parse import urljoin
 
 from internhunt.sources.base import (
-    HttpClient,
     Listing,
     SourceAdapter,
     SourceError,
     has_internship_signal,
 )
+from internhunt.sources.parsing import clean_text, extract_contacts, html_to_text, match_cities
 
 BASE_URL = "https://www.kariyer.net"
 SEARCH_URL = f"{BASE_URL}/is-ilanlari"
@@ -69,48 +67,8 @@ _CLOSING_DATE_RE = re.compile(r'closingDate="([^"]*)"')
 _LAST_PUBLISH_RE = re.compile(r'lastPublishDate="([^"]*)"')
 _EMPTY_STATE_RE = re.compile(r"Aramana uygun bir sonuç bulunamadı", re.I)
 
-_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
-_PHONE_RE = re.compile(
-    r"(?<!\d)(?:\+90[\s.-]*)?5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-    r"|(?<!\d)(?:\+90[\s.-]*)?0\d{2,3}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-)
-
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
-
 
 # ------------------------------------------------------------------ helpers
-
-
-def _norm_city(value: str) -> str:
-    """Fold Turkish/Latin diacritics so 'İstanbul' matches 'Istanbul' etc."""
-    folded = unicodedata.normalize("NFKD", value)
-    return "".join(ch for ch in folded if not unicodedata.combining(ch)).casefold().strip()
-
-
-def _clean_text(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub("", raw))).strip()
-
-
-def html_to_text(html: str) -> str:
-    """Plain text with line breaks (used for HTML descriptions)."""
-    if not html:
-        return ""
-    with_breaks = re.sub(
-        r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I
-    )
-    text = unescape(_TAG_RE.sub("", with_breaks))
-    lines = [_WS_RE.sub(" ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
-
-
-def extract_contacts(text: str) -> tuple[str, str]:
-    """(email, phone) actually written in the page text; empty strings if none."""
-    if not text:
-        return "", ""
-    email = _EMAIL_RE.search(text)
-    phone = _PHONE_RE.search(text)
-    return (email.group(0) if email else ""), (phone.group(0) if phone else "")
 
 
 # ----------------------------------------------------------------- datacards
@@ -174,23 +132,6 @@ def parse_city_map(html: str) -> dict[str, str]:
     return city_map
 
 
-def match_cities(wanted: list[str], city_map: dict[str, str]) -> tuple[list[str], list[str]]:
-    """Match configured city names against the site's labels.
-
-    Returns (ids to send as ct[], configured names with no match).
-    """
-    by_norm = {_norm_city(label): city_id for label, city_id in city_map.items() if city_id}
-    ids: list[str] = []
-    unmatched: list[str] = []
-    for name in wanted:
-        city_id = by_norm.get(_norm_city(name))
-        if city_id is None:
-            unmatched.append(name)
-        elif city_id not in ids:
-            ids.append(city_id)
-    return ids, unmatched
-
-
 # ----------------------------------------------------------------- search parsing
 
 
@@ -216,19 +157,19 @@ def parse_search_cards(html: str) -> list[Card]:
 
         # --- title ---
         t_m = _TITLE_RE.search(card_inner)
-        title = _clean_text(t_m.group(1)) if t_m else ""
+        title = clean_text(t_m.group(1)) if t_m else ""
 
         # --- company (subtitle) ---
         s_m = _SUBTITLE_RE.search(card_inner)
-        company = _clean_text(s_m.group(1)) if s_m else ""
+        company = clean_text(s_m.group(1)) if s_m else ""
 
         # --- location ---
         l_m = _LOCATION_RE.search(card_inner)
-        location = _clean_text(l_m.group(1)) if l_m else ""
+        location = clean_text(l_m.group(1)) if l_m else ""
 
         # --- work model ---
         wm_m = _WORK_MODEL_RE.search(card_inner)
-        work_type = _clean_text(wm_m.group(1)) if wm_m else ""
+        work_type = clean_text(wm_m.group(1)) if wm_m else ""
 
         cards.append(
             Card(
@@ -236,7 +177,6 @@ def parse_search_cards(html: str) -> list[Card]:
                 title=title,
                 company=company,
                 location=location,
-                snippet="",
                 employment_type=work_type,
             )
         )
@@ -272,7 +212,7 @@ def parse_detail(html: str, page_url: str) -> DetailData | None:
     if title_m is None and desc_m is None and closing_m is None:
         return None
 
-    title = _clean_text(title_m.group(1)) if title_m else ""
+    title = clean_text(title_m.group(1)) if title_m else ""
     description = html_to_text(desc_m.group(1)) if desc_m else ""
     contact_email, contact_phone = extract_contacts(description)
 
@@ -288,7 +228,7 @@ def parse_detail(html: str, page_url: str) -> DetailData | None:
 
     return DetailData(
         title=title,
-        company=_clean_text(company_m.group(1)) if company_m else "",
+        company=clean_text(company_m.group(1)) if company_m else "",
         description=description,
         posted_date=posted_date,
         deadline=deadline,
@@ -296,7 +236,7 @@ def parse_detail(html: str, page_url: str) -> DetailData | None:
         company_url=company_url,
         contact_email=contact_email,
         contact_phone=contact_phone,
-        location=_clean_text(location_m.group(1)) if location_m else "",
+        location=clean_text(location_m.group(1)) if location_m else "",
     )
 
 
@@ -310,14 +250,7 @@ def _listing_from_card(card: Card) -> Listing:
         company=card.company,
         location=card.location,
         url=card.url,
-        apply_url="",
-        posted_date=None,
-        deadline=None,
         employment_type=card.employment_type,
-        description="",
-        contact_email="",
-        contact_phone="",
-        company_url="",
     )
 
 

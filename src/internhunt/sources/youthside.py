@@ -61,13 +61,24 @@ tests/fixtures/youthside_*.html
 
 from __future__ import annotations
 
-import json
 import re
-import unicodedata
-from html import unescape
+from functools import partial
 from urllib.parse import urljoin
 
 from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
+from internhunt.sources.parsing import (
+    clean_text,
+    extract_contacts,
+    find_job_posting,
+    html_to_text,
+    is_country_level_location,
+    jsonld_objects,
+    parse_tr_date,
+    posting_company,
+    posting_employment_type,
+    posting_location,
+)
+from internhunt.text import fold as _norm
 
 BASE_URL = "https://talentpickup.co"
 # Each configured slug gets its own page: /<slug>/ilanlar
@@ -77,83 +88,10 @@ COMPANY_PAGE_URL = f"{BASE_URL}/{{slug}}/ilanlar"
 # Helpers
 # ---------------------------------------------------------------------------
 
-_JSONLD_RE = re.compile(
-    r'<script[^>]*type="application/ld\+json"[^>]*>([\s\S]*?)</script>', re.I
-)
 _ANCHOR_RE = re.compile(r'<a\s[^>]*?href="([^"]+)"[^>]*>', re.I)
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
 
-_MONTHS = {
-    "ocak": 1,
-    "subat": 2,
-    "şubat": 2,
-    "mart": 3,
-    "nisan": 4,
-    "mayis": 5,
-    "mayıs": 5,
-    "haziran": 6,
-    "temmuz": 7,
-    "agustos": 8,
-    "ağustos": 8,
-    "eylul": 9,
-    "eylül": 9,
-    "ekim": 10,
-    "kasim": 11,
-    "kasım": 11,
-    "aralik": 12,
-    "aralık": 12,
-}
-
-
-def _norm(value: str) -> str:
-    """Normalize Turkish/Latin diacritics for matching."""
-    folded = unicodedata.normalize("NFKD", value or "")
-    return "".join(ch for ch in folded if not unicodedata.combining(ch)).casefold().strip()
-
-
-def _clean_text(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub(" ", raw or ""))).strip()
-
-
-def html_to_text(html: str) -> str:
-    """Block-level HTML -> readable plain text (newlines preserved)."""
-    if not html:
-        return ""
-    with_breaks = re.sub(
-        r"<(?:br|/p|/div|/li|/h[1-6]|/tr|/td|/th)\s*/?>", "\n", html, flags=re.I
-    )
-    text = unescape(_TAG_RE.sub("", with_breaks))
-    lines = [_WS_RE.sub(" ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
-
-
-def parse_tr_date(value: str | None) -> str | None:
-    """'30 Aralık 2026' | '05.11.2026' | '2026-12-30' -> ISO date, else None."""
-    raw = (value or "").strip()
-    if not raw:
-        return None
-    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", raw)
-    if m:
-        return f"{int(m.group(1)):04d}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
-    m = re.match(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})", raw)
-    if m:
-        day, month, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if year < 100:
-            year += 2000
-    else:
-        m = re.match(r"^(\d{1,2})\s+([A-Za-zçğıöşüÇĞİÖŞÜ]+)\s+(\d{4})", raw)
-        if not m:
-            return None
-        day, month, year = int(m.group(1)), _MONTHS.get(_norm(m.group(2)) or ""), int(m.group(3))
-        if not month:
-            return None
-    try:
-        from datetime import datetime
-
-        return datetime(year, month, day).strftime("%Y-%m-%d")
-    except (ValueError, OverflowError):
-        return None
+# Words on either side of a tag stay separate words.
+_clean_text = partial(clean_text, tag_as=" ")
 
 
 def _balanced_block(html: str, start: int, tag: str) -> str:
@@ -199,28 +137,9 @@ def _panel_value(html: str, label: str) -> str:
     return _clean_text(m.group(1)) if m else ""
 
 
-def _jsonld_objects(html: str) -> list[dict]:
-    out: list[dict] = []
-    for raw in _JSONLD_RE.findall(html or ""):
-        try:
-            data = json.loads(raw.strip())
-        except ValueError:
-            continue
-        items = data if isinstance(data, list) else [data]
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            graph = item.get("@graph")
-            if isinstance(graph, list):
-                out.extend(g for g in graph if isinstance(g, dict))
-            else:
-                out.append(item)
-    return out
-
-
 def page_company(html: str) -> str:
     """Company name from the page's JSON-LD Organization (present on list+detail)."""
-    for obj in _jsonld_objects(html):
+    for obj in jsonld_objects(html):
         if obj.get("@type") == "Organization":
             name = obj.get("name")
             if isinstance(name, str) and name.strip():
@@ -309,46 +228,21 @@ def parse_detail(html: str, page_url: str) -> dict | None:
     if not html:
         return None
 
-    company = page_company(html)
-    title = ""
-    description = ""
-    posted_date = ""
-    deadline = ""
-    employment_type = ""
-    location = ""
-    company_url = ""
-    apply_url = page_url
-
     # 1) JSON-LD JobPosting (not currently emitted by the site, kept as a bonus).
-    for obj in _jsonld_objects(html):
-        types = obj.get("@type")
-        types = types if isinstance(types, list) else [types]
-        if not any(str(t).lower() == "jobposting" for t in types if t):
-            continue
-        title = str(obj.get("title") or "").strip() or title
-        desc = obj.get("description")
-        if isinstance(desc, str) and desc.strip():
-            description = html_to_text(desc) or description
-        posted_date = str(obj.get("datePosted") or "") or posted_date
-        deadline = str(obj.get("validThrough") or "")[:10] or deadline
-        et = obj.get("employmentType")
-        if isinstance(et, str) and et:
-            employment_type = et
-        elif isinstance(et, list) and et:
-            employment_type = str(et[0])
-        org = obj.get("hiringOrganization")
-        if isinstance(org, dict):
-            company = str(org.get("name") or "").strip() or company
-            same = org.get("sameAs")
-            if isinstance(same, str):
-                company_url = same.strip()
-        loc = obj.get("jobLocation")
-        if isinstance(loc, dict):
-            addr = loc.get("address")
-            if isinstance(addr, dict):
-                parts = [addr.get("addressLocality"), addr.get("addressRegion")]
-                location = ", ".join(str(p).strip() for p in parts if p) or location
-        break
+    posting = find_job_posting(html) or {}
+    title = str(posting.get("title") or "").strip()
+    company, company_url = posting_company(posting)
+    company = company or page_company(html)
+    raw_description = posting.get("description")
+    description = (
+        html_to_text(raw_description, split_cells=True)
+        if isinstance(raw_description, str)
+        else ""
+    )
+    posted_date = str(posting.get("datePosted") or "")
+    deadline = str(posting.get("validThrough") or "")[:10]
+    employment_type = posting_employment_type(posting)
+    location = posting_location(posting, ("addressLocality", "addressRegion"))
 
     # 2) HTML fallbacks.
     if not title:
@@ -366,7 +260,9 @@ def parse_detail(html: str, page_url: str) -> dict | None:
             r'<div[^>]*class="[^"]*\bjob-description\b[^"]*"[^>]*>', html, re.I
         )
         if m:
-            description = html_to_text(_balanced_block(html, m.start(), "div"))
+            description = html_to_text(
+                _balanced_block(html, m.start(), "div"), split_cells=True
+            )
     if not description:
         m = re.search(r'name="description"[^>]*content="([^"]*)"', html, re.I)
         if m:
@@ -381,19 +277,7 @@ def parse_detail(html: str, page_url: str) -> dict | None:
     if not title:
         return None
 
-    # Never follow/bypass the login-gated "Hemen Başvur" redirect; point at the
-    # detail page that hosts the button instead.
-    contact_email = ""
-    contact_phone = ""
-    if description:
-        email_m = re.search(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b", description)
-        phone_m = re.search(
-            r"(?<!\d)(?:\+90[\s.-]*)?5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-            r"|(?<!\d)(?:\+90[\s.-]*)?0\d{2,3}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)",
-            description,
-        )
-        contact_email = email_m.group(0) if email_m else ""
-        contact_phone = phone_m.group(0) if phone_m else ""
+    contact_email, contact_phone = extract_contacts(description)
 
     return {
         "title": title,
@@ -402,7 +286,9 @@ def parse_detail(html: str, page_url: str) -> dict | None:
         "posted_date": posted_date,
         "deadline": deadline,
         "employment_type": employment_type,
-        "apply_url": apply_url,
+        # Never follow/bypass the login-gated "Hemen Başvur" redirect; point at the
+        # detail page that hosts the button instead.
+        "apply_url": page_url,
         "company_url": company_url,
         "contact_email": contact_email,
         "contact_phone": contact_phone,
@@ -571,58 +457,6 @@ class YouthsideAdapter(SourceAdapter):
 # Filtering helpers (kept module-local: single-company pages behave differently
 # from the global search sources)
 # ---------------------------------------------------------------------------
-
-_COUNTRY_LABELS = {
-    "tr",
-    "türkiye",
-    "turkiye",
-    "turkey",
-    "de",
-    "almanya",
-    "germany",
-    "nl",
-    "hollanda",
-    "netherlands",
-    "fr",
-    "fransa",
-    "france",
-    "gb",
-    "uk",
-    "ingiltere",
-    "united kingdom",
-    "it",
-    "italya",
-    "italy",
-    "es",
-    "ispanya",
-    "spain",
-    "us",
-    "usa",
-    "amerika",
-    "united states",
-    "az",
-    "azerbaycan",
-    "ru",
-    "rusya",
-    "romanya",
-    "romania",
-    "polonya",
-    "poland",
-    "bulgaristan",
-    "bulgaria",
-}
-
-
-def is_country_level_location(location: str) -> bool:
-    """True when the location names no city, so a city filter must not reject it."""
-    raw = (location or "").strip()
-    if not raw:
-        return True
-    if raw.casefold() in _COUNTRY_LABELS:
-        return True
-    if len(raw) <= 3 and raw.isalpha() and raw.isupper():
-        return True
-    return False
 
 
 def keyword_hit_text(needles: list[str], card: dict) -> bool:

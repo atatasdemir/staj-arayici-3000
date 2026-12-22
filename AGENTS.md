@@ -72,8 +72,9 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 │   ├── security.py          # BasicAuthMiddleware (password gate) + bind-address guard
 │   ├── schemas.py           # pydantic response/request models
 │   ├── fake.py              # demo listings + demo scrape runs (`seed-demo` only)
+│   ├── text.py              # fold()/strip_diacritics(): Turkish-aware text matching, used everywhere
 │   ├── relevance.py         # read-time relevance score + hiding of off-topic listings
-│   ├── sources/             # base (interface+HttpClient), youthall adapter, registry
+│   ├── sources/             # base (interface+HttpClient), parsing (shared HTML/JSON-LD/date/city helpers), one module per adapter, registry
 │   ├── sections.py          # groups listings into the sections of the listings page
 │   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, _source_chips, settings
 │   └── static/              # pico.min.css, htmx.min.js (vendored), app.css
@@ -90,6 +91,14 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 - **CSV export is UTF-8 with BOM** (`utf-8-sig`) so Turkish text survives Excel.
 - **HTMX pattern**: mutations POST to UI routes that return fresh partials; `#listing-list` and `#detail-content` re-fetch via the `listingsChanged` body event. API `PATCH /api/listings/{id}` also sends `HX-Trigger: listingsChanged`.
 - Template context gets `status_labels`, `source_labels`, and `config` as Jinja globals (registered in `app.py`).
+
+## Refactor notes (Dec 2026)
+
+- **Shared helpers**: text folding lives in `text.py`, HTML/JSON-LD/date/city parsing in `sources/parsing.py`. Use them in new adapters; only selectors and site quirks belong in the adapter. `fold()` builds the stored dedupe keys and pagewatcher's `_norm()` feeds stored hashes: changing either output breaks matching against existing rows.
+- **Relevance scores are cached in memory** (`_score`, keyed by title, description and rules), because every page view scores every listing. It must stay a pure function of its arguments.
+- **UI form routes are plain `def`** and get the form through `FormDep`. An `async def` route that touches SQLite or fetches a URL blocks every other request.
+- **`upsert_listing` and `expire_missing` start with `BEGIN IMMEDIATE`**: lookup and write are one transaction, so the web app and the scraper can't overwrite each other's change in between.
+- `run_scrape` only validates and opens the run; `_ScrapeRun` does the work. `_fetch` is its only method that runs in worker threads.
 
 ## Milestone 2 gotchas (verified the hard way)
 
@@ -140,7 +149,7 @@ A live diagnostic pass found four adapters silently returning 0 listings. Root c
 - **"0 listings" is three different problems — distinguish them in logs**: (a) *selector/URL breakage* (0 raw cards parsed → `SourceError`/warning naming the cause), (b) *over-filtering* (raw cards found, filter dropped them → log raw count + what was dropped), (c) *genuinely nothing open* (cards parsed, all closed/expired → explicit "the site currently has no open internships" warning). Every adapter now logs its **raw card count before any filtering**.
 - **Youthside redesigned its markup**: the old `<article class="job-card">` grid is gone (0 `<article>` tags live). New server-rendered Tailwind cards are anchors to `/<slug>/ilanlar/<job-slug>` with an `h3` title, `bg-primary-50` employment badge, and `location_on`/`work`/`calendar_clock` Material-icon spans; company comes from JSON-LD `Organization` — detail pages have **no `JobPosting` JSON-LD**, so parse the `job-description` div + Detaylar list (`İlan Türü`/`Yayınlanma Tarihi`/`Son Başvuru`/`Çalışma Lokasyonları`). The "Hemen Başvur" button is a `giris-yap/?redirect_url=...` login redirect — never follow it; `apply_url` = the detail page.
 - **Keyword filters must not starve single-company/category pages**: on youthside (per-slug pages), anbean (`/ilanlar/staj-ilanlari/`) and kampusum (`/staj-ilanlari`) every listing is already an internship — a configured keyword like "makine mühendisliği stajı" matches almost nothing real. Keywords are logged (informational) or, if they'd drop everything, the listings are kept with a warning (`keyword_hit()` in `base.py`).
-- **City filters must not reject country-level locations**: kampusum details report `jobLocation` as a bare `"TR"`; `"istanbul" in "tr"` is False, so the only live listing was dropped. `is_country_level_location()` (in `kampusum.py`/`youthside.py`) keeps empty/bare-ISO-code/country-name locations; real cities outside the configured list are still filtered (and counted in the log).
+- **City filters must not reject country-level locations**: kampusum details report `jobLocation` as a bare `"TR"`; `"istanbul" in "tr"` is False, so the only live listing was dropped. `is_country_level_location()` (in `sources/parsing.py`) keeps empty/bare-ISO-code/country-name locations; real cities outside the configured list are still filtered (and counted in the log).
 - **Anbean is paginated**: only page 1 of `?page=N` (6-7 pages, ~120 cards) was fetched. The adapter walks pages until one adds nothing new (dedup by detail URL) and treats `HTTP 404` on a later page as the normal end of the list (info, not warning).
 - **LinkedIn detail circuit breaker**: the first 429/403/999 or authwall/checkpoint on a `/jobs/view/` fetch stops ALL further detail fetches for the run (logged as warning) — hammering every card only deepens the rate limit. Search and detail breakers share `_is_block()`: the `HttpStatusError` status code, or a wall detected by `is_authwall()` (redirected to a wall path, or wall text in a body with no job content). Never substring-match error messages or URLs for this — job slugs contain company names (`intern-at-checkpoint-systems-...`). Detail fetches use the same `no_retry=BLOCK_STATUSES` as search, so the blocked request itself is sent once; other 5xx and network errors are still retried. Remaining listings are built from search-card data only.
 - **LinkedIn search circuit breaker**: search queries after the first are paced `SEARCH_DELAY_SECONDS` (4–8 s, `search_delay=` overrides). The first 403/429/999 (sent with `no_retry`, never retried) or authwall/checkpoint on a search stops all further search queries *and* detail fetches for the run. Cards already found are returned card-only with `skip_expiry = True`; with none, it raises the clear "blocked … no bypass … use Add listing by URL" `SourceError`. An ordinary failed query (404, network) does not trip it but also sets `skip_expiry`.
@@ -202,7 +211,7 @@ An audit of the 15 page watchers (Dec 2026) found most "career pages" are links 
 - **HRPeak** (`hrpeak.py`): generic for HRPeak portals (`hrpeak_sites`, default Roketsan). `/jobs` is a server-rendered ASP.NET table `table#C_G` (`tr.GR`/`tr.GAR`, `a.PL`, optional `span.location`, publish date). An empty portal was never seen live, so a page with no table and no `.job` links is a warning + `skip_expiry`, not an error. Detail `div.ilan` (`span.kurum` "ROKETSAN / İstanbul", `div.ilanMetni`); no deadline exists.
 - TUSAŞ and HRPeak keep only internship-titled positions and never filter by city (single company, mostly Ankara); the counts of all positions are logged.
 - ASELSAN's a Yetenek Yaz Stajı page is a client-rendered Next.js shell (3.8 KB, text comes from `/_next/data/<buildId>/...json`), so the plain-HTTP watcher cannot see its text. Its 2026 window was 27 Şubat - 31 Mart.
-- `scrape._fetch_source` passes `kockariyerim_companies`/`hirex_orgs`/`hrpeak_sites`/`db` only when the adapter's `__init__` accepts them (`_accepts`).
+- `scrape._adapter_options` maps a source id to its extra constructor arguments (`kockariyerim_companies`, `hirex_orgs`, `hrpeak_sites`, `db`, ...) and passes only the ones the adapter's `__init__` accepts. A new adapter that needs config goes there.
 
 ## Sources
 
@@ -248,7 +257,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 - `tests/` uses a per-test temp DB (`conftest.py` wipes `INTERNHUNT_*` env vars, so tests never see your real environment).
 - Adapter tests use **saved HTML fixtures** (no live requests) so selector breakage is detected without hitting sites — parsing, Cloudflare email decoding, dedupe. Youthall fixtures live in `tests/fixtures/youthall_*.html` (search grid, detail with JSON-LD, city filter panel, empty state); kariyer.net fixtures live in `tests/fixtures/kariyernet_*.html` (search cards, detail pages, empty state); youthside fixtures are the real redesigned talentpickup pages (`youthside_search.html`, `youthside_detail.html`). `httpx.MockTransport` simulates the network in adapter tests (including pagination, country-level location, and the LinkedIn detail circuit-breaker).
-- Current suite: **641 tests** (`uv run pytest -q`).
+- Run the suite with `uv run pytest -q`.
 
 ## Milestones (stop after each, let the user review)
 

@@ -145,3 +145,15 @@ def test_ui_shows_hidden_count_and_toggle(tmp_path):
         assert "Marketing Intern" not in page
         shown = client.get("/listings", params={"show_irrelevant": "true"}).text
         assert "Marketing Intern" in shown and "Alakasız (" in shown
+
+
+def test_cached_scores_cannot_be_changed_through_a_result():
+    first = score("Makine Stajyeri")
+    first.reasons.append("tampered")
+    assert score("Makine Stajyeri").reasons == ["+4 makine"]
+
+
+def test_different_rules_do_not_share_a_cached_score():
+    assert score("Kaynak Stajyeri").score == 0
+    rules = RelevanceRules.from_config({"positive": ["kaynak"]})
+    assert score("Kaynak Stajyeri", rules=rules).score == 3

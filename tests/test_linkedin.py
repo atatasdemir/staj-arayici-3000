@@ -739,3 +739,35 @@ def test_intern_word_is_an_internship_signal(title):
     from internhunt.sources.linkedin import has_internship_signal
 
     assert has_internship_signal(title)
+
+
+def test_slow_url_import_does_not_freeze_other_requests(app, monkeypatch):
+    import asyncio
+    import threading
+
+    import internhunt.app as appmod
+
+    fetching, release = threading.Event(), threading.Event()
+
+    def slow_fetch(url, **kwargs):
+        fetching.set()
+        assert release.wait(5), "the other request never got through"
+        raise ImportURLError("slow site")
+
+    monkeypatch.setattr(appmod, "fetch_listing_from_url", slow_fetch)
+    app.state.db.init()
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            importing = asyncio.create_task(
+                client.post("/listings/import-url", data={"url": "https://example.com/job"})
+            )
+            assert await asyncio.to_thread(fetching.wait, 5)
+            health = await client.get("/api/health")
+            release.set()
+            return health, await importing
+
+    health, imported = asyncio.run(scenario())
+    assert health.status_code == 200
+    assert "slow site" in imported.text

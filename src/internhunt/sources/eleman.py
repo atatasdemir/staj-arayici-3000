@@ -26,15 +26,22 @@ Selectors/URL patterns are kept here only (never guessed).
 
 from __future__ import annotations
 
-import json
 import re
-import unicodedata
 from dataclasses import dataclass
+from functools import partial
 from html import unescape
 from urllib.parse import urlencode, urljoin
 
 from internhunt.sources import base
 from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.parsing import (
+    clean_text,
+    find_job_posting,
+    html_to_text,
+    posting_company,
+    posting_location,
+)
+from internhunt.text import fold
 
 BASE_URL = "https://www.eleman.net"
 SEARCH_BASE = f"{BASE_URL}/is-ilanlari"
@@ -51,15 +58,15 @@ _CARD_LOCATION_RE = re.compile(r'location-01"></i>(.*?)</span>', re.S | re.I)
 _CARD_TEXT_RE = re.compile(
     r'<span[^>]*class="[^"]*\bc-showcase-box__text\b[^"]*"[^>]*>(.*?)</span>', re.S | re.I
 )
-_JSONLD_RE = re.compile(r'<script[^>]*type="application/ld\+json"[^>]*>([\s\S]*?)</script>', re.I)
 _TITLE_RE = re.compile(r"<title>([\s\S]*?)</title>", re.I)
 _H1_RE = re.compile(r"<h1[^>]*>([\s\S]*?)</h1>", re.I)
 _META_DESC_RE = re.compile(r'name="description"\s+content="([^"]+)"', re.I)
 _LOCATION_RE = re.compile(
     r"\b([A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][a-zA-Z\u00e7\u011f\u0131\u00f6\u015f\u00fc\u00c7\u011e\u0130\u00d6\u015e\u00dc]+(?:\s+[A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][a-zA-Z\u00e7\u011f\u0131\u00f6\u015f\u00fc\u00c7\u011e\u0130\u00d6\u015e\u00dc]+)*)\s*\(([^)]+)\)"
 )
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
+
+# Words on either side of a tag stay separate words.
+_clean = partial(clean_text, tag_as=" ")
 
 
 @dataclass(slots=True)
@@ -68,31 +75,6 @@ class Card:
     title: str = ""
     location: str = ""
     snippet: str = ""
-
-
-def _clean(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub(" ", raw or ""))).strip()
-
-
-def html_to_text(html: str) -> str:
-    if not html:
-        return ""
-    text = re.sub(r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I)
-    lines = [_WS_RE.sub(" ", unescape(_TAG_RE.sub("", line))).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
-
-
-def _norm(value: str) -> str:
-    """Turkish/Latin diacritic normalization (mirrors db._norm_turkish).
-
-    NFKD folds compatibility characters, combining marks are removed, then the
-    Turkish dotless/dotted i distinctions are mapped so "İstanbul" and
-    "istanbul" normalize identically.
-    """
-    folded = unicodedata.normalize("NFKD", value or "")
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    stripped = stripped.replace("\u0130", "I").replace("\u0131", "i")
-    return " ".join(stripped.casefold().split())
 
 
 # Internship signals required in title/employment_type/description. A general
@@ -115,15 +97,14 @@ _TURKEY_LABELS = {"tr", "turkiye", "turkey"}
 
 
 def is_country_level_location(location: str) -> bool:
-    """True when the location names no city (empty, bare country code/name)."""
+    """True when the location names no city: empty, "TR"-like code, or Türkiye.
+
+    Stricter than parsing.is_country_level_location(): Eleman lists jobs abroad,
+    so other country names must not pass the city filter.
+    """
     raw = (location or "").strip()
-    if not raw:
-        return True
-    if _norm(raw) in _TURKEY_LABELS:
-        return True
-    if len(raw) <= 3 and raw.isalpha() and raw.isupper():
-        return True
-    return False
+    is_country_code = len(raw) <= 3 and raw.isalpha() and raw.isupper()
+    return not raw or is_country_code or fold(raw) in _TURKEY_LABELS
 
 
 def location_matches_cities(location: str, cities: list[str]) -> bool:
@@ -136,13 +117,10 @@ def location_matches_cities(location: str, cities: list[str]) -> bool:
     wanted = [c for c in cities if c and c.strip()]
     if not wanted:
         return True
-    raw = (location or "").strip()
-    if not raw:
+    if is_country_level_location(location):
         return True
-    if is_country_level_location(raw):
-        return True
-    norm_loc = _norm(raw)
-    return any(_norm(c) in norm_loc for c in wanted)
+    folded = fold(location)
+    return any(fold(city) in folded for city in wanted)
 
 
 def build_search_url(keyword: str) -> str:
@@ -224,58 +202,21 @@ def _parse_title_fields(page_title: str) -> tuple[str, str, str]:
 
 
 def parse_detail(html: str, page_url: str) -> Listing | None:
-    title = ""
-    company = ""
-    location = ""
-    description = ""
-    posted_date = None
+    # JSON-LD first (fixture-verified), then the page <title>.
+    posting = find_job_posting(html) or {}
+    title = str(posting.get("title") or "").strip()
+    company, _ = posting_company(posting)
+    location = posting_location(posting)
+    raw_description = posting.get("description")
+    description = (
+        html_to_text(unescape(raw_description)) if isinstance(raw_description, str) else ""
+    )
 
-    # JSON-LD first (fixture-verified)
-    for raw in _JSONLD_RE.findall(html):
-        raw = raw.strip()
-        if not raw:
-            continue
-        try:
-            data = json.loads(raw)
-        except Exception:
-            continue
-        items = data if isinstance(data, list) else [data]
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            t = item.get("@type")
-            types = t if isinstance(t, list) else [t]
-            if not any(str(x).lower() == "jobposting" for x in types if x):
-                continue
-            title = str(item.get("title") or "").strip() or title
-            desc = item.get("description")
-            if isinstance(desc, str) and desc.strip():
-                description = html_to_text(unescape(desc))
-            posted_date = item.get("datePosted") or posted_date
-            org = item.get("hiringOrganization")
-            if isinstance(org, dict):
-                company = str(org.get("name") or "").strip() or company
-            loc = item.get("jobLocation")
-            if isinstance(loc, dict):
-                addr = loc.get("address")
-                if isinstance(addr, dict):
-                    parts = [addr.get("addressLocality"), addr.get("addressRegion"), addr.get("addressCountry")]
-                    location = ", ".join(str(p).strip() for p in parts if p and str(p).strip()) or location
-            break
-        if title:
-            break
-
-    page_title = ""
     m = _TITLE_RE.search(html)
-    if m:
-        page_title = unescape(m.group(1))
-    t2, c2, l2 = _parse_title_fields(page_title)
-    if not title:
-        title = t2
-    if not company:
-        company = c2
-    if not location:
-        location = l2
+    from_title = _parse_title_fields(unescape(m.group(1)) if m else "")
+    title = title or from_title[0]
+    company = company or from_title[1]
+    location = location or from_title[2]
 
     if not title:
         m = _H1_RE.search(html)
@@ -290,22 +231,15 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     if not title:
         return None
 
-    # normalize posted date
-    posted = str(posted_date)[:10] if posted_date else None
-
     return Listing(
         title=title,
         company=company,
         location=location,
         url=page_url,
         apply_url=page_url,
-        posted_date=posted,
-        deadline=None,
-        employment_type="Staj" if "staj" in title.casefold() or "stajyer" in title.casefold() else "",
+        posted_date=str(posting.get("datePosted") or "")[:10] or None,
+        employment_type="Staj" if "staj" in title.casefold() else "",
         description=description,
-        contact_email="",
-        contact_phone="",
-        company_url="",
     )
 
 

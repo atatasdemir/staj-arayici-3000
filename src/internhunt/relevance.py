@@ -30,9 +30,10 @@ A term matches at the start of a word, so Turkish suffixes still match
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
+
+from internhunt.text import fold
 
 # Statuses that mean the user already looked at the listing and decided to keep
 # track of it; such listings are never hidden by the relevance filter.
@@ -180,14 +181,6 @@ DEFAULT_DESCRIPTION_POSITIVE: tuple[tuple[str, int], ...] = (
 DESCRIPTION_CAP = 2
 
 
-def fold(text: str) -> str:
-    """Turkish-aware ASCII folding + casefold, whitespace collapsed."""
-    text = (text or "").replace("\u0130", "I").replace("\u0131", "i")
-    decomposed = unicodedata.normalize("NFKD", text)
-    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return " ".join(stripped.casefold().split())
-
-
 @lru_cache(maxsize=1024)
 def _term_pattern(term: str) -> re.Pattern[str]:
     folded = re.escape(fold(term)).replace(r"\ ", r"[\s\-_/]+")
@@ -252,35 +245,36 @@ class Relevance:
 
 
 def _matches(text: str, terms) -> list[tuple[str, int]]:
-    hits: list[tuple[str, int]] = []
-    for term, weight in terms:
-        if _term_pattern(term).search(text):
-            hits.append((term, weight))
-    return hits
+    return [(term, weight) for term, weight in terms if _term_pattern(term).search(text)]
 
 
 def score(title: str, description: str = "", rules: RelevanceRules | None = None) -> Relevance:
-    rules = rules or RelevanceRules()
+    total, reasons = _score(title or "", description or "", rules or RelevanceRules())
+    return Relevance(total, list(reasons))
+
+
+# Every page view scores every listing, and their text rarely changes, so results
+# are kept. A pure function of its arguments: new text or new rules miss the cache.
+@lru_cache(maxsize=4096)
+def _score(title: str, description: str, rules: RelevanceRules) -> tuple[int, tuple[str, ...]]:
     folded_title = fold(title)
     total = 0
     reasons: list[str] = []
-    for term, weight in _matches(folded_title, rules.positive):
-        total += weight
-        reasons.append(f"+{weight} {term}")
-    for term, weight in _matches(folded_title, rules.negative):
-        total -= weight
-        reasons.append(f"-{weight} {term}")
-    for term, weight in _matches(folded_title, rules.not_summer):
-        total -= weight
-        reasons.append(f"-{weight} {term} (yaz stajı değil)")
+    for terms, sign, note in (
+        (rules.positive, 1, ""),
+        (rules.negative, -1, ""),
+        (rules.not_summer, -1, " (yaz stajı değil)"),
+    ):
+        for term, weight in _matches(folded_title, terms):
+            total += sign * weight
+            reasons.append(f"{'+' if sign > 0 else '-'}{weight} {term}{note}")
     if description:
-        folded_desc = fold(description)
-        bonus = sum(w for _, w in _matches(folded_desc, rules.description_positive))
-        bonus = min(bonus, DESCRIPTION_CAP)
+        hits = _matches(fold(description), rules.description_positive)
+        bonus = min(sum(weight for _, weight in hits), DESCRIPTION_CAP)
         if bonus:
             total += bonus
             reasons.append(f"+{bonus} açıklamada makine mühendisliği")
-    return Relevance(total, reasons)
+    return total, tuple(reasons)
 
 
 def annotate(listing: dict, rules: RelevanceRules) -> dict:

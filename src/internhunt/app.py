@@ -8,14 +8,18 @@ and streams progress by re-reading SQLite rows.
 from __future__ import annotations
 
 import hashlib
+import json
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.datastructures import FormData
 
 from internhunt import fake
 from internhunt.api import api_router
@@ -26,7 +30,6 @@ from internhunt.db import (
     Database,
     parse_listing_filters,
 )
-from internhunt.relevance import annotate, query_listings
 from internhunt.formatting import (
     days_left_label,
     days_until,
@@ -35,19 +38,18 @@ from internhunt.formatting import (
     format_description,
     unescape_text,
 )
+from internhunt.import_url import ImportURLError, fetch_listing_from_url, store_imported
+from internhunt.relevance import annotate, query_listings
 from internhunt.sections import CLOSING_SOON_DAYS, group_listings
-from internhunt.sources import SOURCE_LABELS
-from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
     fail_stale_runs,
     start_scrape_via_subprocess,
-    upsert_listing,
 )
 from internhunt.security import BasicAuthMiddleware, check_bind_address
-from internhunt.sources import ADAPTERS
+from internhunt.sources import ADAPTERS, SOURCE_LABELS
 
 
 # (column, order, label): the choices of the "Sırala" dropdown. The form sends
@@ -76,6 +78,16 @@ TRIGGER_LABELS: dict[str, str] = {
     "startup": "açılışta otomatik",
     "scheduled": "zamanlanmış",
 }
+
+
+async def _read_form(request: Request) -> FormData:
+    return await request.form()
+
+
+# Lets a plain `def` route receive the form. FastAPI runs those in worker
+# threads, so SQLite and the slow fetch of an imported URL never freeze the
+# event loop (and with it every other page). Don't make these routes `async`.
+FormDep = Annotated[FormData, Depends(_read_form)]
 
 
 def _is_htmx(request: Request) -> bool:
@@ -155,6 +167,21 @@ def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None)
     }
 
 
+def _catch_up_if_stale(db: Database, cfg: Config) -> None:
+    """Start a scrape when the last success is too old (the PC was off at the scheduled time)."""
+    last_finished = db.last_successful_scrape()
+    if last_finished is None or db.get_running_run() is not None:
+        return
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(last_finished)
+    if age <= timedelta(hours=cfg.catch_up_hours):
+        return
+    try:
+        # Creates and owns the scrape_runs row; do not insert one here.
+        start_scrape_via_subprocess(db, cfg, triggered_by="startup")
+    except (ScrapeConflict, NoRunnableSources, SpawnFailure):
+        pass  # another run active, no runnable sources, or failed to spawn
+
+
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or load_config()
     # First, before anything touches the database or spawns a scrape: an app that
@@ -164,28 +191,13 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        created = app.state.db.init()
+        db = app.state.db
+        created = db.init()
         if created and cfg.seed_demo_data:
-            fake.seed_demo(app.state.db)
-        fail_stale_runs(app.state.db)
-        # Startup catch-up only when demo data was NOT seeded (fresh production start).
-        # If demo data was seeded we skip catch-up so test expectations stay stable.
-        if not cfg.seed_demo_data:
-            last_finished = app.state.db.last_successful_scrape()
-            catchup_hours = getattr(cfg, "catch_up_hours", 20)
-            running = app.state.db.get_running_run()
-            if last_finished is not None and running is None:
-                from datetime import datetime, timezone, timedelta
-                last_dt = datetime.fromisoformat(last_finished)
-                age = datetime.now(timezone.utc) - last_dt
-                if age > timedelta(hours=catchup_hours):
-                    try:
-                        # Creates and owns the scrape_runs row; do not insert one here.
-                        start_scrape_via_subprocess(
-                            app.state.db, cfg, triggered_by="startup"
-                        )
-                    except (ScrapeConflict, NoRunnableSources, SpawnFailure):
-                        pass  # another run active, no runnable sources, or failed to spawn
+            fake.seed_demo(db)
+        fail_stale_runs(db)
+        if not cfg.seed_demo_data:  # demo data must stay as seeded
+            _catch_up_if_stale(db, cfg)
         yield
 
     app = FastAPI(
@@ -233,22 +245,23 @@ def create_app(config: Config | None = None) -> FastAPI:
             annotate(context["listing"], app.state.config.relevance)
         return templates.TemplateResponse(request, name, context, status_code=status_code)
 
+    def render_changed_listing(request: Request, updated: dict | None) -> HTMLResponse:
+        """The detail partial after an edit; also tells the list to refresh itself."""
+        if updated is None:
+            raise HTTPException(status_code=404, detail="listing not found")
+        response = render(request, "_detail.html", {"listing": updated})
+        response.headers["HX-Trigger"] = "listingsChanged"
+        return response
+
     @app.get("/manifest.webmanifest", include_in_schema=False)
-    def manifest(request: Request) -> HTMLResponse:
-        """Serve PWA manifest.webmanifest."""
-        import json
-        from fastapi.responses import JSONResponse
-        with open(assets / "templates" / "manifest.webmanifest", "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return JSONResponse(content=data, media_type="application/manifest+json")
+    def manifest() -> JSONResponse:
+        text = (assets / "templates" / "manifest.webmanifest").read_text(encoding="utf-8")
+        return JSONResponse(json.loads(text), media_type="application/manifest+json")
 
     @app.get("/sw.js", include_in_schema=False)
-    def service_worker(request: Request) -> HTMLResponse:
-        """Serve service worker JavaScript."""
-        from fastapi.responses import HTMLResponse
-        with open(assets / "templates" / "sw.js", "r", encoding="utf-8") as f:
-            content = f.read()
-        return HTMLResponse(content=content, media_type="application/javascript")
+    def service_worker() -> HTMLResponse:
+        text = (assets / "templates" / "sw.js").read_text(encoding="utf-8")
+        return HTMLResponse(text, media_type="application/javascript")
 
     # ----------------------------------------------------------------- pages
 
@@ -272,51 +285,36 @@ def create_app(config: Config | None = None) -> FastAPI:
         return render(request, name, {"listing": listing})
 
     @app.post("/listings/{listing_id}/star", response_class=HTMLResponse, include_in_schema=False)
-    async def toggle_star(request: Request, listing_id: int) -> HTMLResponse:
+    def toggle_star(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         """Toggle starred; returns the partial matching the HTMX target."""
         db = app.state.db
         listing = db.get_listing(listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail="listing not found")
-        db.update_listing(listing_id, starred=not listing["starred"])
+        updated = db.update_listing(listing_id, starred=not listing["starred"])
         if request.headers.get("hx-target") == "detail-content":
-            updated = db.get_listing(listing_id)
             return render(request, "_detail.html", {"listing": updated})
         # The filter form is hx-include'd by the star button, so the list is
         # re-rendered with the filters the user is currently looking at.
-        filters = _ui_filters(await request.form())
+        filters = _ui_filters(form)
         return render(request, "_listing_list.html", _list_context(db, app.state.config, filters))
 
     @app.post("/listings/{listing_id}/status", response_class=HTMLResponse, include_in_schema=False)
-    async def set_status(request: Request, listing_id: int) -> HTMLResponse:
-        form = await request.form()
+    def set_status(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         status = str(form.get("status", ""))
         if status not in STATUSES:
             raise HTTPException(status_code=422, detail=f"invalid status: {status!r}")
-        db = app.state.db
-        updated = db.update_listing(listing_id, status=status)
-        if updated is None:
-            raise HTTPException(status_code=404, detail="listing not found")
-        response = render(request, "_detail.html", {"listing": updated})
-        response.headers["HX-Trigger"] = "listingsChanged"
-        return response
+        updated = app.state.db.update_listing(listing_id, status=status)
+        return render_changed_listing(request, updated)
 
     @app.post("/listings/{listing_id}/notes", response_class=HTMLResponse, include_in_schema=False)
-    async def set_notes(request: Request, listing_id: int) -> HTMLResponse:
-        form = await request.form()
-        notes = str(form.get("notes", ""))
-        db = app.state.db
-        updated = db.update_listing(listing_id, notes=notes)
-        if updated is None:
-            raise HTTPException(status_code=404, detail="listing not found")
-        response = render(request, "_detail.html", {"listing": updated})
-        response.headers["HX-Trigger"] = "listingsChanged"
-        return response
+    def set_notes(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
+        updated = app.state.db.update_listing(listing_id, notes=str(form.get("notes", "")))
+        return render_changed_listing(request, updated)
 
     @app.post("/listings/import-url", response_class=HTMLResponse, include_in_schema=False)
-    async def import_listing_url(request: Request) -> HTMLResponse:
+    def import_listing_url(request: Request, form: FormDep) -> HTMLResponse:
         """Add listing by URL (fallback). Never bypasses login/CAPTCHA walls."""
-        form = await request.form()
         url = str(form.get("url", "")).strip()
         try:
             imported = fetch_listing_from_url(url)
@@ -327,20 +325,15 @@ def create_app(config: Config | None = None) -> FastAPI:
                 {"ok": False, "message": str(exc), "listing": None},
             )
 
-        db = app.state.db
-        existing = db.get_listing_by_url(imported.listing.url) or db.get_listing_by_dedupe(
-            imported.listing.company, imported.listing.title, imported.listing.location
-        )
-        listing_id = upsert_listing(db, imported.listing, imported.source)
-        listing = db.get_listing(listing_id)
+        listing, created = store_imported(app.state.db, imported)
         response = render(
             request,
             "_import_result.html",
             {
                 "ok": True,
-                "message": "Ilan eklendi." if existing is None else "Ilan mevcut kayitla birlestirildi.",
+                "message": "Ilan eklendi." if created else "Ilan mevcut kayitla birlestirildi.",
                 "listing": listing,
-                "created": existing is None,
+                "created": created,
             },
         )
         response.headers["HX-Trigger"] = "listingsChanged"
@@ -380,7 +373,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             message = f"Alt süreç başlatılamadı: {exc}"
             status_code = 409
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)
-        name = "scrape.html" if not _is_htmx(request) else "_scrape_panel.html"
+        name = "_scrape_panel.html" if _is_htmx(request) else "scrape.html"
         return render(request, name, context, status_code=status_code)
 
     @app.post("/scrape/logs/clear", response_class=HTMLResponse, include_in_schema=False)
