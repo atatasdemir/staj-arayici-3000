@@ -1,73 +1,80 @@
 {% extends "base.html" %}
 {% block title %}İlanlar · InternHunt{% endblock %}
 {% block content %}
-<div class="stack">
-  <h1 class="page-title">İlanlar <small class="meta">({{ listings|length }} sonuç{% if hidden_count %}, {{ hidden_count }} alakasız gizli{% endif %})</small></h1>
+<h1 class="page-title">İlanlar</h1>
 
-  <section class="panel" aria-labelledby="filters-title">
-    <h2 id="filters-title" class="panel-title">Filtrele</h2>
-    <form id="filters" class="filters"
-          hx-get="/listings" hx-target="#listing-list" hx-swap="innerHTML"
-          hx-push-url="true" hx-trigger="change, keyup changed delay:400ms">
-      <input type="search" name="q" placeholder="Anahtar kelime, şirket, açıklama…"
-             value="{{ filters.q }}" aria-label="Arama" />
-      <select name="source" aria-label="Kaynak">
-        <option value="">Tüm kaynaklar</option>
-        {% for sid, label in source_labels.items() %}
-        <option value="{{ sid }}" {% if filters.source == sid %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-      <select name="city" aria-label="Şehir">
-        <option value="">Tüm şehirler</option>
-        {% for city in config.cities %}
-        <option value="{{ city }}" {% if filters.city == city %}selected{% endif %}>{{ city }}</option>
-        {% endfor %}
-      </select>
-      <select name="status" aria-label="Durum">
-        <option value="">Tüm durumlar</option>
-        {% for status, label in status_labels.items() %}
-        <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-      <div class="filter-toggles">
-        <label class="toggle"><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Yeni</label>
-        <label class="toggle"><input type="checkbox" name="starred" value="true" {% if filters.starred %}checked{% endif %} /> Yıldızlı</label>
-        <label class="toggle" title="Makine mühendisliği yaz stajına uymayan ilanlar (yazılım, pazarlama, finans, yarı zamanlı…) varsayılan olarak gizlenir"><input type="checkbox" name="show_irrelevant" value="true" {% if filters.show_irrelevant %}checked{% endif %} /> Alakasızları göster</label>
-        <a class="reset" href="/listings">Sıfırla</a>
+<div class="layout layout-list">
+  <aside class="stack sidebar" aria-label="Filtreler ve ilan ekleme">
+    <section class="panel" aria-labelledby="filters-title">
+      <div class="panel-head">
+        <h2 id="filters-title" class="panel-title">Filtrele</h2>
+        <a href="/listings">Sıfırla</a>
       </div>
-      <input type="hidden" name="sort" value="{{ filters.sort }}" />
-      <input type="hidden" name="order" value="{{ filters.order }}" />
-    </form>
-  </section>
-
-  <section class="panel" aria-labelledby="import-title">
-    <h2 id="import-title" class="panel-title">Hızlı ekle</h2>
-    <details class="import-box">
-      <summary>URL ile ilan ekle</summary>
-      <p class="meta">LinkedIn public iş ilanı URL'si (<code>/jobs/view/...</code>) veya JobPosting JSON-LD/OpenGraph içeren bir ilan sayfası yapıştırın. Giriş/CAPTCHA aşılmaz; engellenirse hata gösterilir.</p>
-      <form hx-post="/listings/import-url" hx-target="#import-result" hx-swap="innerHTML" class="import-form">
-        <input type="url" name="url" placeholder="https://www.linkedin.com/jobs/view/..." required aria-label="İlan URL'si" />
-        <button type="submit">Ekle</button>
+      <form id="filters" class="filters"
+            hx-get="/listings" hx-target="#listing-list" hx-swap="innerHTML" hx-push-url="true"
+            hx-trigger="change, input changed delay:400ms from:find input[type=search]">
+        <input type="search" name="q" placeholder="İlan veya şirket ara…"
+               value="{{ filters.q }}" aria-label="Arama" />
+        <button type="button" class="secondary outline filters-toggle" id="filters-toggle"
+                aria-expanded="false" aria-controls="filters-more">Filtreler ve sıralama</button>
+        <div id="filters-more" class="filters-more">
+          <label>Sırala
+            <select name="sort">
+              {% for column, order, label in sort_options %}
+              <option value="{{ column }}:{{ order }}" {% if filters.sort == column %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Şehir
+            <select name="city">
+              <option value="">Tüm şehirler</option>
+              {% for city in config.cities %}
+              <option value="{{ city }}" {% if filters.city == city %}selected{% endif %}>{{ city }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Kaynak
+            <select name="source">
+              <option value="">Tüm kaynaklar</option>
+              {% for sid, label in source_labels.items() %}
+              <option value="{{ sid }}" {% if filters.source == sid %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Durum
+            <select name="status">
+              <option value="">Tüm durumlar</option>
+              {% for status, label in status_labels.items() %}
+              <option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <fieldset class="filter-toggles">
+            <legend>Göster</legend>
+            <label><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Sadece yeni</label>
+            <label><input type="checkbox" name="starred" value="true" {% if filters.starred %}checked{% endif %} /> Sadece yıldızlı</label>
+            <label title="Makine mühendisliği yaz stajına uymayan ilanlar (yazılım, pazarlama, finans, yarı zamanlı…) varsayılan olarak gizlenir"><input type="checkbox" name="show_irrelevant" value="true" {% if filters.show_irrelevant %}checked{% endif %} /> Alakasızları göster</label>
+          </fieldset>
+        </div>
       </form>
-      <div id="import-result" class="import-result" aria-live="polite"></div>
-    </details>
-  </section>
+    </section>
 
-  <section class="panel" aria-labelledby="results-title">
-    <div class="panel-head">
-      <h2 id="results-title" class="panel-title">Sonuçlar</h2>
-      <a href="/api/listings/export?{{ filter_qs }}">CSV dışa aktar</a>
-    </div>
-    <p class="sort-row meta">
-      <span>Sırala:</span>
-      {% for link in sort_links %}
-      <a href="{{ link.href }}" {% if link.active %}class="active"{% endif %}>{{ link.label }}</a>
-      {% endfor %}
-    </p>
-    <div id="listing-list"
-         hx-get="/listings" hx-trigger="listingsChanged from:body" hx-include="#filters">
-      {% include "_listing_list.html" %}
-    </div>
-  </section>
+    <section class="panel">
+      <details class="import-box">
+        <summary>URL ile ilan ekle</summary>
+        <form hx-post="/listings/import-url" hx-target="#import-result" hx-swap="innerHTML" class="import-form">
+          <input type="url" name="url" placeholder="https://…" required aria-label="İlan URL'si" />
+          <button type="submit">Ekle</button>
+        </form>
+        <div id="import-result" class="import-result" aria-live="polite"></div>
+        <p class="meta">Herkese açık bir LinkedIn ilanı (<code>/jobs/view/…</code>) veya başka bir ilan sayfası yapıştır. Giriş isteyen sayfalar okunamaz.</p>
+      </details>
+    </section>
+  </aside>
+
+  <div id="listing-list" class="results"
+       hx-get="/listings" hx-trigger="listingsChanged from:body" hx-include="#filters">
+    {% include "_listing_list.html" %}
+  </div>
 </div>
 {% endblock %}

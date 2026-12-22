@@ -74,7 +74,8 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 │   ├── fake.py              # demo listings + demo scrape runs (`seed-demo` only)
 │   ├── relevance.py         # read-time relevance score + hiding of off-topic listings
 │   ├── sources/             # base (interface+HttpClient), youthall adapter, registry
-│   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, settings
+│   ├── sections.py          # groups listings into the sections of the listings page
+│   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, _source_chips, settings
 │   └── static/              # pico.min.css, htmx.min.js (vendored), app.css
 ├── tests/                   # conftest + test_config, test_db, test_app, test_youthall, test_scrape (84 tests)
 │   └── fixtures/            # saved youthall.com HTML (search, detail, city panel, empty state)
@@ -233,10 +234,13 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 
 ### UI views (all implemented in M1)
 
-- Listings: filter by source, city, keyword, status, "new only", starred; sortable (links preserve filters); card list on mobile; "page changed" entries labeled; CSV export of the current filtered view.
-- Detail: full description, contact fields with copy buttons, "open original" link, status dropdown, notes box.
-- Scrape: last successful scrape time, source list (config enablement + adapter availability), "Şimdi tara" button that spawns the CLI subprocess (422 message when nothing runnable), live run panel polling `/scrape/refresh` every 3 s while running, run history with per-source rows + error logs. Settings toggles are read-only (write-back is milestone 7).
+- Listings: filter sidebar (search, sort, city, source, status, "sadece yeni", starred, "alakasızları göster"; collapses behind a button below 900px) + results grouped into sections by `sections.py` (closing within 7 days, match, unsure, saved, applied, page changes, irrelevant, closed). Each listing is in exactly one section; sorting applies inside sections. The API and CSV export stay flat. The result count, active-filter summary and CSV link live in `_listing_list.html` so HTMX updates keep them correct.
+- Sort dropdown sends one combined value (`sort=deadline:asc`), split by `_ui_filters()` in `app.py`; separate `sort`/`order` params still work.
+- Collapsible sections carry `data-keep-open="<key>"`: `base.html` restores what the user opened or closed after each HTMX swap (the scrape panel re-renders every 3 s).
+- Detail: header with key facts, apply/original/star/status actions; description beside notes, contact (copy buttons) and record info.
+- Scrape: current state + last success, "Şimdi tara" button that spawns the CLI subprocess (422 message when nothing runnable), live run panel polling `/scrape/refresh` every 3 s while running, run history with per-source rows and collapsed logs, read-only source overview (`_source_chips.html`, shared with Settings). Raw statuses/triggers are shown through `RUN_STATUS_LABELS`/`TRIGGER_LABELS`.
 - Settings: read-only effective config (write-back not implemented yet).
+- Dates: use the `format_date`, `format_datetime` (UTC to server-local), `days_until` and `days_left_label` filters, never raw ISO strings. `app.css` is linked with a content hash (`static_version`) so new markup never meets a cached old stylesheet.
 - Styling: Pico v2.0.6; colours are semantic tokens in `static/app.css` mapped onto `--pico-*` variables, light/dark via `data-theme` (set in `<head>` before the stylesheets, persisted as `localStorage["internhunt-theme"]`). Scraped text is formatted at render time by the Jinja filters in `formatting.py` (`format_description`, `unescape_text`) - never mark scraped text `|safe`. `sw.js` is cache-first: never pre-cache HTML pages.
 - Defaults — keywords: "makine mühendisliği stajı", "mechanical engineering intern", "staj", "otomotiv staj", "üretim mühendisliği staj", "tasarım mühendisliği staj". Cities: İstanbul, Kocaeli, Bursa, İzmir, Sakarya, Ankara.
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import date, datetime, timezone
 
 from markupsafe import Markup, escape
 
@@ -101,3 +102,53 @@ def format_description(value: object) -> Markup:
     flush_paragraph()
     flush_list()
     return Markup("\n").join(blocks)
+
+
+# ------------------------------------------------------------------- dates
+
+_MONTHS = ("Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara")
+
+
+def _parse_date(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def format_date(value: object) -> str:
+    """"2026-12-31" -> "31 Ara 2026"; anything that is not a date is returned as is."""
+    parsed = _parse_date(value)
+    if parsed is None:
+        return str(value or "")
+    return f"{parsed.day} {_MONTHS[parsed.month - 1]} {parsed.year}"
+
+
+def format_datetime(value: object) -> str:
+    """Stored UTC timestamp -> "31 Ara 2026 14:05" in the server's local time."""
+    try:
+        parsed = datetime.fromisoformat(str(value or ""))
+    except ValueError:
+        return str(value or "")
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    local = parsed.astimezone()
+    return f"{format_date(local.date())} {local:%H:%M}"
+
+
+def days_until(value: object, today: date | None = None) -> int | None:
+    """Days from today to a date (negative when past), or None if there is none."""
+    parsed = _parse_date(value)
+    if parsed is None:
+        return None
+    return (parsed - (today or date.today())).days
+
+
+def days_left_label(value: object) -> str:
+    """"10 gün kaldı", "Bugün son gün", "Süresi geçti", or "" without a date."""
+    left = days_until(value)
+    if left is None:
+        return ""
+    if left < 0:
+        return "Süresi geçti"
+    return {0: "Bugün son gün", 1: "Yarın son gün"}.get(left, f"{left} gün kaldı")

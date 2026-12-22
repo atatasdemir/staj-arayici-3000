@@ -481,7 +481,7 @@ def test_title_entities_are_unescaped_but_still_escaped_for_html(client):
 
 def test_detail_page_has_distinct_sections(client):
     text = client.get("/listings/1").text
-    ids = ["detail-title", "meta-title", "notes-title", "description-title"]
+    ids = ["detail-title", "description-title", "notes-title", "meta-title"]
     positions = [text.index(f'id="{i}"') for i in ids]
     assert positions == sorted(positions)
 

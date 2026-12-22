@@ -7,7 +7,9 @@ and streams progress by re-reading SQLite rows.
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
@@ -25,7 +27,15 @@ from internhunt.db import (
     parse_listing_filters,
 )
 from internhunt.relevance import annotate, query_listings
-from internhunt.formatting import format_description, unescape_text
+from internhunt.formatting import (
+    days_left_label,
+    days_until,
+    format_date,
+    format_datetime,
+    format_description,
+    unescape_text,
+)
+from internhunt.sections import CLOSING_SOON_DAYS, group_listings
 from internhunt.sources import SOURCE_LABELS
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
 from internhunt.scrape import (
@@ -40,14 +50,31 @@ from internhunt.security import BasicAuthMiddleware, check_bind_address
 from internhunt.sources import ADAPTERS
 
 
-SORT_LABELS: dict[str, str] = {
-    "relevance": "Uygunluk",
-    "first_seen": "İlk görülme",
-    "posted_date": "İlan tarihi",
-    "deadline": "Son başvuru",
-    "title": "Başlık",
-    "company": "Şirket",
-    "last_seen": "Son görülme",
+# (column, order, label): the choices of the "Sırala" dropdown. The form sends
+# "column:order" as one `sort` value; separate sort/order params work too.
+SORT_OPTIONS: tuple[tuple[str, str, str], ...] = (
+    ("first_seen", "desc", "En son eklenen"),
+    ("relevance", "desc", "En uygun"),
+    ("deadline", "asc", "Son başvurusu en yakın"),
+    ("posted_date", "desc", "İlan tarihi (yeniden eskiye)"),
+    ("last_seen", "desc", "Son görülme"),
+    ("title", "asc", "Başlık (A-Z)"),
+    ("company", "asc", "Şirket (A-Z)"),
+)
+
+# Display names for the raw values stored by scrape.py.
+RUN_STATUS_LABELS: dict[str, str] = {
+    "running": "çalışıyor",
+    "pending": "bekliyor",
+    "success": "başarılı",
+    "partial": "kısmen başarılı",
+    "failed": "başarısız",
+    "skipped": "atlandı",
+}
+TRIGGER_LABELS: dict[str, str] = {
+    "manual": "elle",
+    "startup": "açılışta otomatik",
+    "scheduled": "zamanlanmış",
 }
 
 
@@ -56,35 +83,61 @@ def _is_htmx(request: Request) -> bool:
     return request.headers.get("hx-request", "").lower() == "true"
 
 
-def _sort_links(filters: dict) -> list[dict]:
-    """Sort header links that preserve the current filters."""
-    links = []
-    for column, label in SORT_LABELS.items():
-        active = filters.get("sort") == column
-        order = "asc" if active and filters.get("order") == "desc" else "desc"
-        params = {k: v for k, v in filters.items() if v and k not in ("sort", "order")}
-        params["sort"] = column
-        params["order"] = order
-        links.append(
-            {
-                "label": label,
-                "href": "/listings?" + urlencode(params),
-                "active": active,
-                "order": order,
-            }
-        )
-    return links
+def _static_version(path: Path) -> str:
+    """Cache-busting tag for app.css, so new markup never meets an old stylesheet."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:10] if path.is_file() else "0"
+
+
+def _ui_filters(params) -> dict:
+    """parse_listing_filters(), plus the dropdown's combined "column:order" sort."""
+    filters = parse_listing_filters(params)
+    column, separator, order = filters["sort"].partition(":")
+    if separator:
+        filters["sort"], filters["order"] = column, order
+    return filters
+
+
+def _active_filters(filters: dict) -> list[str]:
+    """Human-readable names of the filters narrowing the current list."""
+    active = [
+        f"“{filters['q']}”" if filters["q"] else "",
+        SOURCE_LABELS.get(filters["source"], filters["source"]),
+        filters["city"],
+        STATUS_LABELS.get(filters["status"], filters["status"]) if filters["status"] else "",
+        "Sadece yeni" if filters["new_only"] else "",
+        "Yıldızlı" if filters["starred"] else "",
+        "Alakasızlar dahil" if filters["show_irrelevant"] else "",
+    ]
+    return [label for label in active if label]
 
 
 def _list_context(db: Database, cfg: Config, filters: dict) -> dict:
     listings, hidden = query_listings(db, cfg.relevance, filters)
+    if filters["sort"] == "deadline":
+        # SQLite puts missing deadlines first; a listing without one is never urgent.
+        listings.sort(key=lambda listing: not listing["deadline"])
     return {
-        "listings": listings,
+        "sections": group_listings(listings),
+        "result_count": len(listings),
         "hidden_count": hidden,
         "filters": filters,
-        "sort_links": _sort_links(filters),
+        "active_filters": _active_filters(filters),
+        "sort_options": SORT_OPTIONS,
         "filter_qs": urlencode({k: v for k, v in filters.items() if v}),
     }
+
+
+def _source_overview(cfg: Config) -> list[dict]:
+    """Rows for _source_chips.html."""
+    return [
+        {
+            "id": sid,
+            "label": SOURCE_LABELS.get(sid, sid),
+            "enabled": enabled,
+            "has_adapter": sid in ADAPTERS,
+        }
+        for sid, enabled in cfg.sources.items()
+    ]
 
 
 def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None) -> dict:
@@ -95,15 +148,7 @@ def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None)
     running = next((run for run in runs if run["status"] == "running"), None)
     return {
         "runs": runs,
-        "sources": [
-            {
-                "id": sid,
-                "label": SOURCE_LABELS.get(sid, sid),
-                "enabled": enabled,
-                "has_adapter": sid in ADAPTERS,
-            }
-            for sid, enabled in cfg.sources.items()
-        ],
+        "sources": _source_overview(cfg),
         "last_success": db.last_successful_scrape(),
         "running": running,
         "message": message,
@@ -167,11 +212,19 @@ def create_app(config: Config | None = None) -> FastAPI:
     templates.env.globals.update(
         status_labels=STATUS_LABELS,
         source_labels=SOURCE_LABELS,
+        run_status_labels=RUN_STATUS_LABELS,
+        trigger_labels=TRIGGER_LABELS,
+        closing_soon_days=CLOSING_SOON_DAYS,
+        static_version=_static_version(assets / "static" / "app.css"),
         config=cfg,
     )
     templates.env.filters.update(
         format_description=format_description,
         unescape_text=unescape_text,
+        format_date=format_date,
+        format_datetime=format_datetime,
+        days_until=days_until,
+        days_left_label=days_left_label,
     )
     app.state.templates = templates
 
@@ -205,7 +258,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/listings", response_class=HTMLResponse, include_in_schema=False)
     def listings_page(request: Request) -> HTMLResponse:
-        filters = parse_listing_filters(request.query_params)
+        filters = _ui_filters(request.query_params)
         context = _list_context(app.state.db, app.state.config, filters)
         name = "_listing_list.html" if _is_htmx(request) else "listings.html"
         return render(request, name, context)
@@ -231,7 +284,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             return render(request, "_detail.html", {"listing": updated})
         # The filter form is hx-include'd by the star button, so the list is
         # re-rendered with the filters the user is currently looking at.
-        filters = parse_listing_filters(await request.form())
+        filters = _ui_filters(await request.form())
         return render(request, "_listing_list.html", _list_context(db, app.state.config, filters))
 
     @app.post("/listings/{listing_id}/status", response_class=HTMLResponse, include_in_schema=False)
@@ -341,6 +394,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
     def settings_page(request: Request) -> HTMLResponse:
-        return render(request, "settings.html", {"pub": app.state.config.to_public_dict()})
+        cfg = app.state.config
+        context = {"pub": cfg.to_public_dict(), "sources": _source_overview(cfg)}
+        return render(request, "settings.html", context)
 
     return app
