@@ -40,12 +40,12 @@ from internhunt.sources.base import (
     SourceError,
     has_internship_signal,
 )
+from internhunt.sources.parsing import node_text
 
 BASE_URL = "https://kariyer.tusas.com"
 LIST_URL = f"{BASE_URL}/acik-pozisyonlarimiz"
 COMPANY = "TUSAŞ"
 
-_WS_RE = re.compile(r"\s+")
 _COUNT_RE = re.compile(r"(\d+)\s*sonuç bulundu", re.I)
 # "Ara, 31 2026" - Turkish month abbreviation, day, year.
 _DEADLINE_RE = re.compile(r"Son başvuru:\s*([A-Za-zÇĞİÖŞÜçğıöşü]+)\.?,?\s*(\d{1,2}),?\s*(\d{4})", re.I)
@@ -53,10 +53,6 @@ _MONTH_ABBR = {
     "oca": 1, "sub": 2, "şub": 2, "mar": 3, "nis": 4, "may": 5, "haz": 6,
     "tem": 7, "agu": 8, "ağu": 8, "eyl": 9, "eki": 10, "kas": 11, "ara": 12,
 }
-
-
-def _text(node) -> str:
-    return _WS_RE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
 
 
 def parse_deadline(value: str) -> str | None:
@@ -82,16 +78,16 @@ def parse_list(html: str, page_url: str = LIST_URL) -> tuple[list[dict], int | N
     total = int(m.group(1)) if m else None
     cards: list[dict] = []
     for card in soup.select("a.oj-job-card[href]"):
-        title = _text(card.select_one(".oj-job-title"))
+        title = node_text(card.select_one(".oj-job-title"))
         if not title:
             continue
-        meta = [_text(span) for span in card.select(".oj-job-meta > span")]
+        meta = [node_text(span) for span in card.select(".oj-job-meta > span")]
         deadline_text = next((part for part in meta if "son başvuru" in part.lower()), "")
         others = [part for part in meta if part and part != deadline_text]
         cards.append(
             {
                 "title": title,
-                "category": _text(card.select_one(".oj-job-category")),
+                "category": node_text(card.select_one(".oj-job-category")),
                 "location": others[0] if others else "",
                 "work_type": others[1] if len(others) > 1 else "",
                 "deadline": parse_deadline(deadline_text),
@@ -107,14 +103,14 @@ def parse_detail(html: str) -> dict:
     lines: list[str] = []
     for block in soup.select("div.jd-rich"):
         for item in block.find_all(["h2", "h3", "h4", "p", "li"]):
-            line = _text(item).lstrip("•").strip()
+            line = node_text(item).lstrip("•").strip()
             if line:
                 lines.append(("- " if item.name == "li" else "") + line)
     apply_link = next(
-        (a["href"] for a in soup.select("a[href]") if "hemen başvur" in _text(a).lower()), ""
+        (a["href"] for a in soup.select("a[href]") if "hemen başvur" in node_text(a).lower()), ""
     )
     return {
-        "title": _text(soup.select_one("h1")),
+        "title": node_text(soup.select_one("h1")),
         "description": "\n".join(lines),
         "apply_url": apply_link,
     }

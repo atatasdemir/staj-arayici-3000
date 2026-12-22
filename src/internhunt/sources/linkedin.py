@@ -49,16 +49,23 @@ Selectors/URL patterns (kept here, never guessed):
 
 from __future__ import annotations
 
-import json
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from html import unescape
 from urllib.parse import urlsplit, urlunsplit
 
 from internhunt.sources import base
 from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError
+from internhunt.sources.parsing import (
+    clean_text,
+    extract_contacts,
+    find_job_posting,
+    html_to_text,
+    posting_company,
+    posting_employment_type,
+    posting_location,
+)
+from internhunt.text import fold
 
 BASE_URL = "https://www.linkedin.com"
 SEARCH_URL = f"{BASE_URL}/jobs/search"
@@ -88,7 +95,6 @@ SEARCH_FIXED_PARAMS: list[tuple[str, str]] = [
 # ----------------------------- selectors/patterns -----------------------------
 
 _CARD_SPLIT_RE = re.compile(r'(?=<div[^>]*class="[^"]*\bbase-search-card\b)', re.I)
-_CARD_URN_RE = re.compile(r'data-entity-urn="urn:li:jobPosting:(\d+)"')
 # job link (public view). Keep /jobs/view/ only.
 _JOB_LINK_RE = re.compile(
     r'href="(https://[^"]*linkedin\.com/jobs/view/[^"?]+(?:\?[^"]*)?)"', re.I
@@ -138,18 +144,7 @@ _OG_TITLE_RE = re.compile(r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"'
 _OG_DESC_RE = re.compile(r'<meta[^>]+property="og:description"[^>]+content="([^"]+)"', re.I)
 _OG_URL_RE = re.compile(r'<meta[^>]+property="og:url"[^>]+content="([^"]+)"', re.I)
 _CANONICAL_RE = re.compile(r'<link[^>]+rel="canonical"[^>]+href="([^"]+)"', re.I)
-_JSONLD_RE = re.compile(
-    r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I
-)
 
-_EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
-_PHONE_RE = re.compile(
-    r"(?<!\d)(?:\+90[\s.-]*)?5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-    r"|(?<!\d)(?:\+90[\s.-]*)?0\d{2,3}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-)
-
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
 
 # Where LinkedIn redirects a logged-out visitor instead of serving the page.
 WALL_PATHS = ("/authwall/", "/checkpoint/", "/uas/login/", "/login/")
@@ -175,29 +170,6 @@ class Card:
     location: str = ""
     posted_date: str | None = None
     employment_type: str = ""
-
-
-def _clean_text(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub("", raw))).strip()
-
-
-def html_to_text(html: str) -> str:
-    if not html:
-        return ""
-    with_breaks = re.sub(
-        r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I
-    )
-    text = unescape(_TAG_RE.sub("", with_breaks))
-    lines = [_WS_RE.sub(" ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
-
-
-def extract_contacts(text: str) -> tuple[str, str]:
-    if not text:
-        return "", ""
-    email = _EMAIL_RE.search(text)
-    phone = _PHONE_RE.search(text)
-    return (email.group(0) if email else ""), (phone.group(0) if phone else "")
 
 
 def normalize_linkedin_job_url(url: str) -> str:
@@ -273,19 +245,19 @@ def parse_search_cards(html: str, final_url: str = "") -> list[Card]:
         seen.add(url)
 
         m_title = _TITLE_RE.search(chunk)
-        title = _clean_text(m_title.group(1)) if m_title else ""
+        title = clean_text(m_title.group(1)) if m_title else ""
         if not title:
             # Some cards expose title in sr-only span; fallback.
             m_sr = re.search(r'<span class="sr-only">\s*(.*?)\s*</span>', chunk, re.S | re.I)
-            title = _clean_text(m_sr.group(1)) if m_sr else ""
+            title = clean_text(m_sr.group(1)) if m_sr else ""
 
         m_company = _COMPANY_RE.search(chunk)
         company = ""
         if m_company:
             m_a = _COMPANY_LINK_RE.search(m_company.group(1))
-            company = _clean_text((m_a.group(1) if m_a else m_company.group(1)))
+            company = clean_text((m_a.group(1) if m_a else m_company.group(1)))
         m_loc = _LOCATION_RE.search(chunk)
-        location = _clean_text(m_loc.group(1)) if m_loc else ""
+        location = clean_text(m_loc.group(1)) if m_loc else ""
         m_date = _DATE_RE.search(chunk)
         posted_date = m_date.group(1).strip() if m_date else None
 
@@ -309,7 +281,7 @@ def _criteria_map(html: str) -> dict[str, str]:
         h = _CRITERIA_HEADER_RE.search(item)
         v = _CRITERIA_VALUE_RE.search(item)
         if h and v:
-            out[_clean_text(h.group(1)).casefold()] = _clean_text(v.group(1))
+            out[clean_text(h.group(1)).casefold()] = clean_text(v.group(1))
     return out
 
 
@@ -326,9 +298,9 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     location_m = _DETAIL_LOCATION_RE.search(html)
     desc_m = _DETAIL_DESC_RE.search(html)
 
-    title = _clean_text(title_m.group(1)) if title_m else ""
-    company = _clean_text(company_m.group(1)) if company_m else ""
-    location = _clean_text(location_m.group(1)) if location_m else ""
+    title = clean_text(title_m.group(1)) if title_m else ""
+    company = clean_text(company_m.group(1)) if company_m else ""
+    location = clean_text(location_m.group(1)) if location_m else ""
     description = html_to_text(desc_m.group(1)) if desc_m else ""
 
     posted_date = None
@@ -343,54 +315,24 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     if not title:
         og = _OG_TITLE_RE.search(html)
         if og:
-            raw = _clean_text(og.group(1))
+            raw = clean_text(og.group(1))
             m = re.search(r"\bhiring\s+(.+?)\s+in\s+.+\s+\|\s+LinkedIn$", raw, re.I)
             title = m.group(1).strip() if m else raw.replace(" | LinkedIn", "").strip()
     if not description:
         ogd = _OG_DESC_RE.search(html)
         if ogd:
-            description = _clean_text(ogd.group(1))
+            description = clean_text(ogd.group(1))
     if not company:
         # Try JSON-LD JobPosting
-        for block in _JSONLD_RE.findall(html):
-            try:
-                data = json.loads(unescape(block.strip()))
-            except Exception:
-                continue
-            items = data if isinstance(data, list) else [data]
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                org = item.get("hiringOrganization")
-                if isinstance(org, dict) and not company:
-                    company = str(org.get("name") or "").strip()
-                if not title:
-                    title = str(item.get("title") or "").strip()
-                if not description:
-                    desc = item.get("description")
-                    if isinstance(desc, str) and desc.strip():
-                        description = html_to_text(desc)
-                if not location:
-                    loc = item.get("jobLocation")
-                    if isinstance(loc, dict):
-                        addr = loc.get("address")
-                        if isinstance(addr, dict):
-                            parts = [
-                                addr.get("addressLocality"),
-                                addr.get("addressRegion"),
-                                addr.get("addressCountry"),
-                            ]
-                            location = ", ".join(
-                                str(p).strip() for p in parts if p and str(p).strip()
-                            )
-                if not posted_date:
-                    posted_date = item.get("datePosted") or None
-                if not employment_type:
-                    et = item.get("employmentType")
-                    if isinstance(et, str):
-                        employment_type = et
-                    elif isinstance(et, list) and et:
-                        employment_type = str(et[0])
+        posting = find_job_posting(html, entity_encoded=True) or {}
+        company, _ = posting_company(posting)
+        title = title or str(posting.get("title") or "").strip()
+        raw_description = posting.get("description")
+        if not description and isinstance(raw_description, str):
+            description = html_to_text(raw_description)
+        location = location or posting_location(posting)
+        posted_date = posted_date or posting.get("datePosted") or None
+        employment_type = employment_type or posting_employment_type(posting)
 
     if not title:
         return None
@@ -415,12 +357,10 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
         url=final_url,
         apply_url=final_url,
         posted_date=posted_date,
-        deadline=None,
         employment_type=employment_type,
         description=description,
         contact_email=contact_email,
         contact_phone=contact_phone,
-        company_url="",
     )
 
 
@@ -508,14 +448,6 @@ TITLE_INTERNSHIP_SIGNALS: tuple[str, ...] = (
 )
 
 
-def _norm(value: str) -> str:
-    """Turkish/Latin diacritic normalization (mirrors db._norm_turkish)."""
-    folded = unicodedata.normalize("NFKD", value or "")
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    stripped = stripped.replace("\u0130", "I").replace("\u0131", "i")
-    return " ".join(stripped.casefold().split())
-
-
 def has_internship_signal(*texts: str) -> bool:
     """True when any text carries one of LinkedIn's internship signals."""
     return base.has_internship_signal(*texts, signals=TITLE_INTERNSHIP_SIGNALS)
@@ -530,7 +462,7 @@ def build_location_param(location: str) -> str:
     raw = (location or "").strip()
     if not raw:
         return ""
-    low = _norm(raw)
+    low = fold(raw)
     if "turkiye" in low or "turkey" in low or low == "tr":
         return raw
     return f"{raw}, Türkiye"
@@ -551,7 +483,7 @@ def location_ok(location: str, cities: list[str]) -> bool:
     raw = (location or "").strip()
     if not raw:
         return True
-    parts = [p for p in (_norm(part) for part in raw.split(",")) if p]
+    parts = [p for p in (fold(part) for part in raw.split(",")) if p]
     if parts and all(p in _TURKEY_LABELS or p in _REMOTE_TR_LABELS for p in parts):
         return True
     if any(p in _FOREIGN_COUNTRY_LABELS for p in parts):
@@ -559,8 +491,8 @@ def location_ok(location: str, cities: list[str]) -> bool:
     wanted = [c for c in cities if c and c.strip()]
     if not wanted:
         return True
-    norm_loc = _norm(raw)
-    return any(_norm(c) in norm_loc for c in wanted)
+    norm_loc = fold(raw)
+    return any(fold(c) in norm_loc for c in wanted)
 
 
 # source_state keys (table in db.py).
@@ -652,17 +584,7 @@ class LinkedInAdapter(SourceAdapter):
             raise SourceError("no keywords configured (config: keywords)")
 
         cities = [c for c in (locations or []) if c and c.strip()]
-        pairs: list[tuple[str, str]] = []
-        if locations:
-            for keyword in keywords:
-                for location in locations:
-                    pairs.append((keyword, location))
-        else:
-            for keyword in keywords:
-                pairs.append((keyword, ""))
-
-        cards: dict[str, Card] = {}
-        failures: list[str] = []
+        all_pairs = [(keyword, city) for keyword in keywords for city in locations or [""]]
         self._details_blocked = False
         self._cooldown_started = False
         self.skip_expiry = False
@@ -679,7 +601,17 @@ class LinkedInAdapter(SourceAdapter):
             )
             return []
 
-        all_pairs = pairs
+        cards = self._search_cards(all_pairs)
+        return self._to_listings(cards, cities)
+
+    def _search_cards(self, all_pairs: list[tuple[str, str]]) -> dict[str, Card]:
+        """Send this run's share of the keyword/city searches; cards keyed by URL.
+
+        Sets `skip_expiry` when the result is partial. Raises SourceError when
+        no search produced a card.
+        """
+        cards: dict[str, Card] = {}
+        failures: list[str] = []
         pairs, start = self._rotate(all_pairs)
         if len(pairs) < len(all_pairs):
             self.log(
@@ -747,6 +679,10 @@ class LinkedInAdapter(SourceAdapter):
                 "blocked, or keywords/locations are too narrow"
             )
 
+        return cards
+
+    def _to_listings(self, cards: dict[str, Card], cities: list[str]) -> list[Listing]:
+        """Filter the cards and add detail page data to the ones that stay."""
         # Strict post-filters (also applied before each detail fetch so
         # irrelevant /jobs/view/ requests are never made):
         # - title must carry an internship signal (drops full-time roles),
@@ -817,12 +753,8 @@ class LinkedInAdapter(SourceAdapter):
             )
         self.log(message, "warning")
 
-    def _stop_details_if_blocked(self, exc: SourceError) -> None:
+    def _stop_details(self, exc: SourceError) -> None:
         """Remember a 429/authwall so the rest of the run uses card data only."""
-        if self._details_blocked:
-            return
-        if not _is_block(exc):
-            return
         self._details_blocked = True
         self.log(
             "detail fetching stopped for the rest of this run "
@@ -842,42 +774,30 @@ class LinkedInAdapter(SourceAdapter):
         try:
             response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:
-            self.log(
-                f"detail fetch failed, storing card data only: {card.url} ({exc})",
-                "warning",
-            )
-            self._stop_details_if_blocked(exc)
-            if self._details_blocked and _is_block(exc):
-                self._start_cooldown()
-            return self._listing_from_card(card)
+            return self._card_after_detail_error(card, exc, "detail fetch failed")
         try:
             detail = parse_detail(response.text, str(response.url))
         except SourceError as exc:
-            self.log(
-                f"detail blocked, storing card data only: {card.url} ({exc})",
-                "warning",
-            )
-            self._stop_details_if_blocked(exc)
-            if self._details_blocked and _is_block(exc):
-                self._start_cooldown()
-            return self._listing_from_card(card)
+            return self._card_after_detail_error(card, exc, "detail blocked")
         if detail is None:
             self.log(f"no parseable detail content, storing card data only: {card.url}", "warning")
             return self._listing_from_card(card)
-        # Card URL/location can be more stable than detail noise.
-        if not detail.url:
-            detail.url = card.url
-        if not detail.location:
-            detail.location = card.location
-        if not detail.posted_date:
-            detail.posted_date = card.posted_date
-        if not detail.title:
-            detail.title = card.title
-        if not detail.company:
-            detail.company = card.company
+        # The card fills whatever the detail page did not show.
+        for name in ("url", "location", "posted_date", "title", "company"):
+            if not getattr(detail, name):
+                setattr(detail, name, getattr(card, name))
         return detail
 
-    def _listing_from_card(self, card: Card) -> Listing:
+    def _card_after_detail_error(self, card: Card, exc: SourceError, problem: str) -> Listing:
+        """Fall back to card data; a block also ends detail fetching and starts the cooldown."""
+        self.log(f"{problem}, storing card data only: {card.url} ({exc})", "warning")
+        if _is_block(exc):
+            self._stop_details(exc)
+            self._start_cooldown()
+        return self._listing_from_card(card)
+
+    @staticmethod
+    def _listing_from_card(card: Card) -> Listing:
         return Listing(
             title=card.title,
             company=card.company,
@@ -885,10 +805,5 @@ class LinkedInAdapter(SourceAdapter):
             url=card.url,
             apply_url=card.url,
             posted_date=card.posted_date,
-            deadline=None,
             employment_type=card.employment_type,
-            description="",
-            contact_email="",
-            contact_phone="",
-            company_url="",
         )

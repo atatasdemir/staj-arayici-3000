@@ -26,14 +26,20 @@ Site facts (verified live during milestone 2, fixtures in tests/fixtures/):
 
 from __future__ import annotations
 
-import json
 import re
-import unicodedata
 from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError, _fold
+from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.parsing import (
+    clean_text,
+    extract_contacts,
+    find_job_posting,
+    html_to_text,
+    match_cities,
+)
+from internhunt.text import fold
 
 BASE_URL = "https://www.youthall.com"
 SEARCH_URL = f"{BASE_URL}/en/jobs/"
@@ -62,19 +68,10 @@ HREF_RE = re.compile(r'\bhref="([^"]+)"')
 MAX_PAGES = 10
 
 # --- detail page -------------------------------------------------------------
-LD_JSON_RE = re.compile(r'<script type="application/ld\+json">([\s\S]*?)</script>')
 APPLY_HREF_RE = re.compile(r'href="([^"]*/apply/)"')
 
 # Contact extraction runs over *actual page text* only (the JSON-LD description
 # is the job post content). Never invent anything that is not written there.
-EMAIL_RE = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
-PHONE_RE = re.compile(
-    r"(?<!\d)(?:\+90[\s.-]*)?5\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-    r"|(?<!\d)(?:\+90[\s.-]*)?0\d{2,3}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)"
-)
-
-_TAG_RE = re.compile(r"<[^>]+>")
-_WS_RE = re.compile(r"[ \t\r\f\v]+")
 
 
 @dataclass(slots=True)
@@ -109,37 +106,6 @@ class DetailData:
 # --------------------------------------------------------------------- helpers
 
 
-def html_to_text(html: str) -> str:
-    """Plain text with line breaks (used for JSON-LD HTML descriptions)."""
-    if not html:
-        return ""
-    with_breaks = re.sub(
-        r"<(?:br|/p|/div|/li|/h[1-6]|/tr)\s*/?>", "\n", html, flags=re.I
-    )
-    text = unescape(_TAG_RE.sub("", with_breaks))
-    lines = [_WS_RE.sub(" ", line).strip() for line in text.splitlines()]
-    return "\n".join(line for line in lines if line)
-
-
-def extract_contacts(text: str) -> tuple[str, str]:
-    """(email, phone) actually written in the page text; empty strings if none."""
-    if not text:
-        return "", ""
-    email = EMAIL_RE.search(text)
-    phone = PHONE_RE.search(text)
-    return (email.group(0) if email else ""), (phone.group(0) if phone else "")
-
-
-def _norm_city(value: str) -> str:
-    """Fold Turkish/Latin diacritics so 'İstanbul' matches 'Istanbul' too."""
-    folded = unicodedata.normalize("NFKD", value)
-    return "".join(ch for ch in folded if not unicodedata.combining(ch)).casefold().strip()
-
-
-def _clean_text(raw: str) -> str:
-    return _WS_RE.sub(" ", unescape(_TAG_RE.sub("", raw))).strip()
-
-
 def parse_city_map(html: str) -> dict[str, str]:
     """City filter panel: {'İstanbul': '1', ...}. Ids come from the page itself."""
     return {
@@ -147,25 +113,6 @@ def parse_city_map(html: str) -> dict[str, str]:
         for city_id, label in CITY_INPUT_RE.findall(html)
         if label.strip()
     }
-
-
-def match_cities(
-    wanted: list[str], city_map: dict[str, str]
-) -> tuple[list[str], list[str]]:
-    """Match configured city names against the site's labels.
-
-    Returns (ids to send as city[], configured names with no match).
-    """
-    by_norm = {_norm_city(label): city_id for label, city_id in city_map.items()}
-    ids: list[str] = []
-    unmatched: list[str] = []
-    for name in wanted:
-        city_id = by_norm.get(_norm_city(name))
-        if city_id is None:
-            unmatched.append(name)
-        elif city_id not in ids:
-            ids.append(city_id)
-    return ids, unmatched
 
 
 # ---------------------------------------------------------------- search page
@@ -191,16 +138,16 @@ def parse_search_cards(html: str) -> list[Card]:
         for tag in TAG_RE.findall(body):
             if "fa-map-marker-alt" in tag:
                 # Multi-location cards show the first city followed by "+".
-                location = _clean_text(re.split(r"\+", tag, maxsplit=1)[0])
+                location = clean_text(re.split(r"\+", tag, maxsplit=1)[0])
             elif "fa-briefcase" in tag:
-                employment = _clean_text(tag)
+                employment = clean_text(tag)
         cards.append(
             Card(
                 url=urljoin(BASE_URL, url),
-                title=_clean_text(title_m.group(1)) if title_m else "",
+                title=clean_text(title_m.group(1)) if title_m else "",
                 company=company,
                 location=location,
-                snippet=_clean_text(desc_m.group(1)) if desc_m else "",
+                snippet=clean_text(desc_m.group(1)) if desc_m else "",
                 employment_type=employment,
             )
         )
@@ -245,7 +192,7 @@ _FALSE_FRIENDS_RE = re.compile(
 
 
 def _normalize(text: str) -> str:
-    return _fold(text).replace("makina", "makine")  # both spellings are common
+    return fold(text).replace("makina", "makine")  # both spellings are common
 
 
 def _mentions(terms: frozenset[str], text: str) -> bool:
@@ -323,22 +270,9 @@ def _organization_url(org) -> str:
     return same_as if isinstance(same_as, str) else ""
 
 
-def _find_job_posting(html: str) -> dict | None:
-    for raw in LD_JSON_RE.findall(html):
-        try:
-            data = json.loads(raw.strip())
-        except ValueError:
-            continue
-        items = data if isinstance(data, list) else [data]
-        for item in items:
-            if isinstance(item, dict) and item.get("@type") == "JobPosting":
-                return item
-    return None
-
-
 def parse_detail(html: str, page_url: str) -> DetailData | None:
     """Parse a detail page; None when no JobPosting JSON-LD is present."""
-    posting = _find_job_posting(html)
+    posting = find_job_posting(html)
     if posting is None:
         return None
 

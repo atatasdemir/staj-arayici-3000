@@ -12,25 +12,29 @@ Never logs in, never bypasses CAPTCHA/auth walls, never runs Playwright.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urlsplit
 
+from internhunt.db import Database
+from internhunt.scrape import upsert_listing
 from internhunt.sources.base import HttpClient, Listing, SourceError
 from internhunt.sources.linkedin import (
-    extract_contacts as extract_contacts_text,
-    html_to_text,
     is_authwall as linkedin_authwall,
     is_linkedin_job_url,
     normalize_linkedin_job_url,
     parse_detail as parse_linkedin_detail,
 )
-
-_JSONLD_RE = re.compile(
-    r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S | re.I
+from internhunt.sources.parsing import (
+    extract_contacts,
+    find_job_posting,
+    html_to_text,
+    posting_company,
+    posting_employment_type,
+    posting_location,
 )
+
 _OG_RE = re.compile(
     r'<meta[^>]+property="og:([^"]+)"[^>]+content="([^"]*)"', re.I
 )
@@ -77,86 +81,26 @@ def _meta_map(html: str) -> dict[str, str]:
     return out
 
 
-def _first_jsonld_jobposting(html: str) -> dict | None:
-    for block in _JSONLD_RE.findall(html):
-        try:
-            data = json.loads(unescape(block.strip()))
-        except Exception:
-            continue
-        items = data if isinstance(data, list) else [data]
-        # handle @graph
-        expanded: list[dict] = []
-        for item in items:
-            if isinstance(item, dict) and isinstance(item.get("@graph"), list):
-                expanded.extend([g for g in item["@graph"] if isinstance(g, dict)])
-            elif isinstance(item, dict):
-                expanded.append(item)
-        for item in expanded:
-            t = item.get("@type")
-            types = t if isinstance(t, list) else [t]
-            if any(str(x).lower() == "jobposting" for x in types if x):
-                return item
-    return None
+def _posting_place(job: dict) -> str:
+    """Location text; sites also send a list of places or a plain-text address."""
+    place = job.get("jobLocation")
+    if isinstance(place, list):
+        place = place[0] if place else None
+    if isinstance(place, dict) and isinstance(place.get("address"), str):
+        return place["address"].strip()
+    return posting_location({"jobLocation": place})
 
 
 def _parse_generic(html: str, page_url: str) -> Listing | None:
     meta = _meta_map(html)
-    job = _first_jsonld_jobposting(html)
+    job = find_job_posting(html, entity_encoded=True) or {}
 
-    title = ""
-    company = ""
-    location = ""
-    description = ""
-    posted_date = None
-    deadline = None
-    employment_type = ""
-    apply_url = ""
-    company_url = ""
-    contact_email = ""
-    contact_phone = ""
-
-    if job:
-        title = str(job.get("title") or "").strip()
-        org = job.get("hiringOrganization")
-        if isinstance(org, dict):
-            company = str(org.get("name") or "").strip()
-            same = org.get("sameAs")
-            if isinstance(same, str):
-                company_url = same.strip()
-        desc = job.get("description")
-        if isinstance(desc, str) and desc.strip():
-            description = html_to_text(desc)
-        loc = job.get("jobLocation")
-        if isinstance(loc, dict):
-            addr = loc.get("address")
-            if isinstance(addr, dict):
-                parts = [
-                    addr.get("addressLocality"),
-                    addr.get("addressRegion"),
-                    addr.get("addressCountry"),
-                ]
-                location = ", ".join(str(p).strip() for p in parts if p and str(p).strip())
-            elif isinstance(addr, str):
-                location = addr.strip()
-        elif isinstance(loc, list) and loc:
-            first = loc[0]
-            if isinstance(first, dict):
-                addr = first.get("address")
-                if isinstance(addr, dict):
-                    parts = [addr.get("addressLocality"), addr.get("addressRegion"), addr.get("addressCountry")]
-                    location = ", ".join(str(p).strip() for p in parts if p and str(p).strip())
-        posted_date = job.get("datePosted") or None
-        deadline = job.get("validThrough") or None
-        et = job.get("employmentType")
-        if isinstance(et, str):
-            employment_type = et
-        elif isinstance(et, list) and et:
-            employment_type = str(et[0])
-        apply = job.get("directApply")
-        if isinstance(apply, str):
-            # directApply is sometimes boolean-ish in schema; ignore non-url
-            pass
-        # Some pages put apply url elsewhere; avoid guessing.
+    title = str(job.get("title") or "").strip()
+    company, company_url = posting_company(job)
+    raw_description = job.get("description")
+    description = html_to_text(raw_description) if isinstance(raw_description, str) else ""
+    posted_date = job.get("datePosted") or None
+    deadline = job.get("validThrough") or None
 
     if not title:
         title = meta.get("og:title") or meta.get("twitter:title") or ""
@@ -184,7 +128,7 @@ def _parse_generic(html: str, page_url: str) -> Listing | None:
     url = canon or meta.get("og:url") or page_url
 
     # Contacts only from actual extracted description text (not whole page).
-    contact_email, contact_phone = extract_contacts_text(description)
+    contact_email, contact_phone = extract_contacts(description)
 
     if not title:
         return None
@@ -192,17 +136,28 @@ def _parse_generic(html: str, page_url: str) -> Listing | None:
     return Listing(
         title=title,
         company=company,
-        location=location,
+        location=_posting_place(job),
         url=url,
-        apply_url=apply_url or url,
+        apply_url=url,
         posted_date=posted_date if isinstance(posted_date, str) else None,
         deadline=deadline if isinstance(deadline, str) else None,
-        employment_type=employment_type,
+        employment_type=posting_employment_type(job),
         description=description,
         contact_email=contact_email,
         contact_phone=contact_phone,
         company_url=company_url,
     )
+
+
+def store_imported(db: Database, imported: ImportedListing) -> tuple[dict, bool]:
+    """Save an imported listing. Returns (stored listing, whether it is new)."""
+    item = imported.listing
+    existing = db.get_listing_by_url(item.url) or db.get_listing_by_dedupe(
+        item.company, item.title, item.location
+    )
+    listing = db.get_listing(upsert_listing(db, item, imported.source))
+    assert listing is not None  # stored just above; listings are never deleted
+    return listing, existing is None
 
 
 def fetch_listing_from_url(

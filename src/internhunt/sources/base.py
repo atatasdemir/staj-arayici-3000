@@ -15,12 +15,13 @@ from __future__ import annotations
 import random
 import re
 import time
-import unicodedata
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable
 
 import httpx
+
+from internhunt.text import fold
 
 # A normal desktop browser fingerprint; sites treat this as a regular visitor.
 BROWSER_UA = (
@@ -60,7 +61,7 @@ def keyword_hit(needles: list[str], text: str) -> bool:
     return any(needle in hay for needle in needles)
 
 
-# Regex for each internship signal, matched against folded text (see _fold).
+# Regex for each internship signal, matched against text.fold()ed text.
 # All are anchored at a word start; "intern" must also end as a word, so
 # "International", "Internal" and "Internet" do not count.
 _SIGNAL_PATTERNS: dict[str, str] = {
@@ -85,18 +86,12 @@ INTERNSHIP_SIGNALS: tuple[str, ...] = (
 )
 
 
-def _fold(value: str) -> str:
-    folded = unicodedata.normalize("NFKD", value or "")
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    return " ".join(stripped.casefold().replace("\u0131", "i").split())
-
-
 def has_internship_signal(
     *texts: str, signals: tuple[str, ...] = INTERNSHIP_SIGNALS
 ) -> bool:
     """True when any of the texts contains one of `signals` as a word."""
     pattern = r"\b(?:" + "|".join(_SIGNAL_PATTERNS[s] for s in signals) + ")"
-    return any(re.search(pattern, _fold(text)) for text in texts)
+    return any(re.search(pattern, fold(text)) for text in texts)
 
 
 @dataclass(slots=True)
@@ -151,11 +146,12 @@ class HttpClient:
         self._sleep(self._rng.uniform(low, high))
 
     @staticmethod
-    def _retry_after_seconds(response: httpx.Response) -> float | None:
+    def _retry_after_seconds(response: httpx.Response) -> float:
+        """The server's Retry-After in seconds, capped at 60; 0 when absent."""
         raw = response.headers.get("Retry-After")
         if raw and raw.strip().isdigit():
             return min(float(raw.strip()), 60.0)
-        return None
+        return 0.0
 
     def get(
         self,
@@ -174,32 +170,24 @@ class HttpClient:
         last_problem = "unknown error"
         for attempt in range(1, self._max_attempts + 1):
             self._polite_pause(delay)
+            retry_after = 0.0
             try:
                 response = self._client.get(url, params=params)
             except httpx.HTTPError as exc:
                 last_problem = f"{type(exc).__name__}: {exc}"
             else:
-                if response.status_code in no_retry:
-                    raise HttpStatusError(
-                        f"HTTP {response.status_code} for {url}", response.status_code
-                    )
-                if response.status_code == 429 or response.status_code >= 500:
-                    last_problem = f"HTTP {response.status_code}"
-                    retry_after = self._retry_after_seconds(response)
-                    if attempt < self._max_attempts:
-                        backoff = (2.0 ** (attempt - 1)) + self._rng.uniform(0.0, 0.5)
-                        self._sleep(max(backoff, retry_after or 0.0))
-                        continue
-                elif response.status_code >= 400:
-                    # Other client errors (404, 403, ...) will not improve on retry.
-                    raise HttpStatusError(
-                        f"HTTP {response.status_code} for {url}", response.status_code
-                    )
-                else:
+                status = response.status_code
+                if status < 400 and status not in no_retry:
                     return response
+                retryable = (status == 429 or status >= 500) and status not in no_retry
+                if not retryable:
+                    # 404, 403, ... will not improve on retry.
+                    raise HttpStatusError(f"HTTP {status} for {url}", status)
+                last_problem = f"HTTP {status}"
+                retry_after = self._retry_after_seconds(response)
             if attempt < self._max_attempts:
-                backoff = (2.0 ** (attempt - 1)) + self._rng.uniform(0.0, 0.5)
-                self._sleep(backoff)
+                backoff = 2.0 ** (attempt - 1) + self._rng.uniform(0.0, 0.5)
+                self._sleep(max(backoff, retry_after))
         raise SourceError(f"{url}: {last_problem} after {self._max_attempts} attempts")
 
     def close(self) -> None:

@@ -27,7 +27,6 @@ relevance filter judges fit.
 
 from __future__ import annotations
 
-import re
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -39,14 +38,9 @@ from internhunt.sources.base import (
     SourceError,
     has_internship_signal,
 )
-from internhunt.sources.youthside import parse_tr_date
+from internhunt.sources.parsing import node_text, parse_tr_date
 
 DEFAULT_SITES = ["https://kariyer.roketsan.com.tr"]
-_WS_RE = re.compile(r"\s+")
-
-
-def _text(node) -> str:
-    return _WS_RE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
 
 
 def jobs_url(site: str) -> str:
@@ -69,15 +63,15 @@ def parse_jobs(html: str, page_url: str) -> list[dict] | None:
     rows: list[dict] = []
     for row in soup.select("table#C_G tr.GR, table#C_G tr.GAR"):
         link = row.select_one("a.PL[href]")
-        title = _text(link)
+        title = node_text(link)
         if link is None or not title:
             continue
         cells = row.find_all("td")
         rows.append(
             {
                 "title": title,
-                "location": _text(row.select_one("span.location")),
-                "posted": parse_tr_date(_text(cells[1])) if len(cells) > 1 else None,
+                "location": node_text(row.select_one("span.location")),
+                "posted": parse_tr_date(node_text(cells[1])) if len(cells) > 1 else None,
                 "url": urljoin(page_url, link["href"]),
             }
         )
@@ -89,22 +83,22 @@ def parse_detail(html: str) -> dict:
     box = soup.select_one("div.ilan")
     if box is None:
         return {}
-    kurum = _text(box.select_one("span.kurum"))
+    kurum = node_text(box.select_one("span.kurum"))
     company, _, city = kurum.partition("/")
     work_mode = ""
     for node in box.select("div.yayinTarih"):
-        label = _text(node.find("span"))
+        label = node_text(node.find("span"))
         if label.lower().startswith("çalışma yeri"):
-            work_mode = _text(node).split(":", 1)[-1].strip()
+            work_mode = node_text(node).split(":", 1)[-1].strip()
     lines: list[str] = []
     body = box.select_one("div.ilanMetni")
     if body is not None:
         for item in body.find_all(["p", "li"]):
-            line = _text(item)
+            line = node_text(item)
             if line:
                 lines.append(("- " if item.name == "li" else "") + line)
     return {
-        "title": _text(box.find("h3")),
+        "title": node_text(box.find("h3")),
         "company": company.strip(),
         "location": city.strip(),
         "work_mode": work_mode,

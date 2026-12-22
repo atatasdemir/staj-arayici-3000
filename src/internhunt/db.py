@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import unicodedata
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
+
+from internhunt.text import fold
 
 STATUSES: tuple[str, ...] = (
     "new",
@@ -141,30 +142,13 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _norm_turkish(value: str) -> str:
-    """Normalize Turkish/Latin diacritics for stable cross-source dedupe hashing.
-
-    - NFKD folds compatibility characters (e.g. ﬁ → fi, ﬂ → fl).
-    - After removing combining marks, casefold() lowercases broadly.
-    - Then explicitly map Turkish dotless/i dotted distinctions so that
-      ``İ`` (U+0130) and ``I`` (U+0131) normalize to the same base form.
-    """
-    folded = unicodedata.normalize("NFKD", value)
-    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    # Map Turkish special case: İ (U+0130) → I, i → i (already handled by casefold,
-    # but we explicit-map to be deterministic across locales).
-    stripped = stripped.replace("\u0130", "\u0049")  # İ -> I
-    stripped = stripped.replace("\u0131", "\u0069")  # i -> i (dotless I)
-    return " ".join(stripped.casefold().split())
+# The normalization behind stored dedupe keys; see fold() before changing it.
+_norm_turkish = fold
 
 
 def make_dedupe_key(company: str, title: str, location: str) -> str:
     """Normalized company|title|location identity used to merge cross-source duplicates."""
-
-    def norm(value: str) -> str:
-        return _norm_turkish(value)
-
-    return "|".join(norm(part) for part in (company, title, location))
+    return "|".join(fold(part) for part in (company, title, location))
 
 
 def parse_listing_filters(params) -> dict:
@@ -204,6 +188,59 @@ def row_to_listing(row: sqlite3.Row) -> dict:
         listing[field_name] = json.loads(listing.get(field_name) or "[]")
     listing["starred"] = bool(listing["starred"])
     return listing
+
+
+def _assignments(values: dict) -> tuple[str, list]:
+    """("a = ?, b = ?", [1, 2]) for an UPDATE, leaving out columns that are None."""
+    given = {column: value for column, value in values.items() if value is not None}
+    return ", ".join(f"{column} = ?" for column in given), list(given.values())
+
+
+def _attach_run_details(conn: sqlite3.Connection, runs: list[sqlite3.Row]) -> list[dict]:
+    """Runs as dicts with their `sources` and `logs` rows, two queries in total."""
+    items = {run["id"]: {**dict(run), "sources": [], "logs": []} for run in runs}
+    marks = ", ".join("?" * len(items))
+    for key, table in (("sources", "scrape_sources"), ("logs", "scrape_logs")):
+        for row in conn.execute(
+            f"SELECT * FROM {table} WHERE run_id IN ({marks}) ORDER BY id", list(items)
+        ):
+            items[row["run_id"]][key].append(dict(row))
+    return list(items.values())
+
+
+def insert_listing_row(conn: sqlite3.Connection, data: dict) -> int:
+    """Insert one listing; timestamps and dedupe_key default to now/computed."""
+    now = utcnow()
+    row = {
+        "kind": data.get("kind", "listing"),
+        "title": data["title"],
+        "company": data.get("company", ""),
+        "location": data.get("location", ""),
+        "sources": json.dumps(data.get("sources", []), ensure_ascii=False),
+        "source_urls": json.dumps(data.get("source_urls", []), ensure_ascii=False),
+        "url": data.get("url", ""),
+        "apply_url": data.get("apply_url", ""),
+        "posted_date": data.get("posted_date"),
+        "deadline": data.get("deadline"),
+        "employment_type": data.get("employment_type", ""),
+        "description": data.get("description", ""),
+        "contact_email": data.get("contact_email", ""),
+        "contact_phone": data.get("contact_phone", ""),
+        "company_url": data.get("company_url", ""),
+        "dedupe_key": data.get("dedupe_key")
+        or make_dedupe_key(
+            data.get("company", ""), data["title"], data.get("location", "")
+        ),
+        "first_seen": data.get("first_seen", now),
+        "last_seen": data.get("last_seen", now),
+        "status": data.get("status", "new"),
+        "notes": data.get("notes", ""),
+        "starred": 1 if data.get("starred") else 0,
+    }
+    columns = ", ".join(row)
+    placeholders = ", ".join(f":{name}" for name in row)
+    cursor = conn.execute(f"INSERT INTO listings ({columns}) VALUES ({placeholders})", row)
+    return int(cursor.lastrowid)
 
 
 class Database:
@@ -303,41 +340,8 @@ class Database:
     # ---------------------------------------------------------------- listings
 
     def insert_listing(self, data: dict) -> int:
-        """Insert one listing; timestamps and dedupe_key default to now/computed."""
-        now = utcnow()
-        row = {
-            "kind": data.get("kind", "listing"),
-            "title": data["title"],
-            "company": data.get("company", ""),
-            "location": data.get("location", ""),
-            "sources": json.dumps(data.get("sources", []), ensure_ascii=False),
-            "source_urls": json.dumps(data.get("source_urls", []), ensure_ascii=False),
-            "url": data.get("url", ""),
-            "apply_url": data.get("apply_url", ""),
-            "posted_date": data.get("posted_date"),
-            "deadline": data.get("deadline"),
-            "employment_type": data.get("employment_type", ""),
-            "description": data.get("description", ""),
-            "contact_email": data.get("contact_email", ""),
-            "contact_phone": data.get("contact_phone", ""),
-            "company_url": data.get("company_url", ""),
-            "dedupe_key": data.get("dedupe_key")
-            or make_dedupe_key(
-                data.get("company", ""), data["title"], data.get("location", "")
-            ),
-            "first_seen": data.get("first_seen", now),
-            "last_seen": data.get("last_seen", now),
-            "status": data.get("status", "new"),
-            "notes": data.get("notes", ""),
-            "starred": 1 if data.get("starred") else 0,
-        }
-        columns = ", ".join(row)
-        placeholders = ", ".join(f":{name}" for name in row)
         with self.connection() as conn:
-            cursor = conn.execute(
-                f"INSERT INTO listings ({columns}) VALUES ({placeholders})", row
-            )
-            return int(cursor.lastrowid)
+            return insert_listing_row(conn, data)
 
     def get_listing(self, listing_id: int) -> dict | None:
         with self.connection() as conn:
@@ -432,26 +436,19 @@ class Database:
         """Update mutable fields; returns the updated listing or None if missing."""
         if status is not None and status not in STATUSES:
             raise ValueError(f"invalid status: {status!r}")
-        sets: list[str] = []
-        params: list = []
-        if status is not None:
-            sets.append("status = ?")
-            params.append(status)
-        if notes is not None:
-            sets.append("notes = ?")
-            params.append(notes)
-        if starred is not None:
-            sets.append("starred = ?")
-            params.append(1 if starred else 0)
-        if last_seen is not None:
-            sets.append("last_seen = ?")
-            params.append(last_seen)
+        sets, params = _assignments(
+            {
+                "status": status,
+                "notes": notes,
+                "starred": None if starred is None else int(starred),
+                "last_seen": last_seen,
+            }
+        )
         if not sets:
             return self.get_listing(listing_id)
-        params.append(listing_id)
         with self.connection() as conn:
             cursor = conn.execute(
-                f"UPDATE listings SET {', '.join(sets)} WHERE id = ?", params
+                f"UPDATE listings SET {sets} WHERE id = ?", [*params, listing_id]
             )
             if cursor.rowcount == 0:
                 return None
@@ -509,25 +506,7 @@ class Database:
                 "SELECT * FROM scrape_runs ORDER BY started_at DESC, id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-            result = []
-            for run in runs:
-                item = dict(run)
-                item["sources"] = [
-                    dict(r)
-                    for r in conn.execute(
-                        "SELECT * FROM scrape_sources WHERE run_id = ? ORDER BY id",
-                        (run["id"],),
-                    ).fetchall()
-                ]
-                item["logs"] = [
-                    dict(r)
-                    for r in conn.execute(
-                        "SELECT * FROM scrape_logs WHERE run_id = ? ORDER BY id",
-                        (run["id"],),
-                    ).fetchall()
-                ]
-                result.append(item)
-        return result
+            return _attach_run_details(conn, runs)
 
     def get_scrape_run(self, run_id: int) -> dict | None:
         with self.connection() as conn:
@@ -536,22 +515,7 @@ class Database:
             ).fetchone()
             if run is None:
                 return None
-            item = dict(run)
-            item["sources"] = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM scrape_sources WHERE run_id = ? ORDER BY id",
-                    (run_id,),
-                ).fetchall()
-            ]
-            item["logs"] = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM scrape_logs WHERE run_id = ? ORDER BY id",
-                    (run_id,),
-                ).fetchall()
-            ]
-        return item
+            return _attach_run_details(conn, [run])[0]
 
     def get_running_run(self) -> dict | None:
         """Newest run still marked 'running' (single-scrape guard for the UI)."""
@@ -562,33 +526,17 @@ class Database:
             ).fetchone()
         return dict(row) if row else None
 
-    def get_last_successful_run_started_at(self) -> str | None:
-        """Return the started_at timestamp of the most recent 'success' run, or None."""
-        with self.connection() as conn:
-            row = conn.execute(
-                "SELECT started_at FROM scrape_runs WHERE status = 'success' "
-                "ORDER BY started_at DESC LIMIT 1"
-            ).fetchone()
-        return row["started_at"] if row else None
-
     def update_scrape_run(
         self, run_id: int, *, status: str | None = None, finished_at: str | None = None
     ) -> bool:
         """Update run status/finish time; returns False when the run is missing."""
-        sets: list[str] = []
-        params: list = []
-        if status is not None:
-            sets.append("status = ?")
-            params.append(status)
-        if finished_at is not None:
-            sets.append("finished_at = ?")
-            params.append(finished_at)
-        if not sets:
-            return self.get_scrape_run(run_id) is not None
-        params.append(run_id)
+        sets, params = _assignments({"status": status, "finished_at": finished_at})
         with self.connection() as conn:
+            if not sets:
+                query = "SELECT 1 FROM scrape_runs WHERE id = ?"
+                return conn.execute(query, (run_id,)).fetchone() is not None
             cursor = conn.execute(
-                f"UPDATE scrape_runs SET {', '.join(sets)} WHERE id = ?", params
+                f"UPDATE scrape_runs SET {sets} WHERE id = ?", [*params, run_id]
             )
             return cursor.rowcount > 0
 
@@ -604,43 +552,31 @@ class Database:
         finished_at: str | None = None,
     ) -> bool:
         """Update the per-source row created at 'running' time (live progress)."""
-        sets: list[str] = []
-        params: list = []
-        for column, value in (
-            ("status", status),
-            ("listings_found", listings_found),
-            ("error", error),
-            ("started_at", started_at),
-            ("finished_at", finished_at),
-        ):
-            if value is not None:
-                sets.append(f"{column} = ?")
-                params.append(value)
+        sets, params = _assignments(
+            {
+                "status": status,
+                "listings_found": listings_found,
+                "error": error,
+                "started_at": started_at,
+                "finished_at": finished_at,
+            }
+        )
         if not sets:
             return False
-        params.extend([run_id, source])
         with self.connection() as conn:
             cursor = conn.execute(
-                f"UPDATE scrape_sources SET {', '.join(sets)} "
-                "WHERE run_id = ? AND source = ?",
-                params,
+                f"UPDATE scrape_sources SET {sets} WHERE run_id = ? AND source = ?",
+                [*params, run_id, source],
             )
             return cursor.rowcount > 0
 
     def delete_scrape_run(self, run_id: int) -> bool:
-        """Delete a single scrape run and its logs/sources. Never deletes running runs."""
+        """Delete one run; its logs and source rows cascade. Never deletes a running one."""
         with self.connection() as conn:
-            row = conn.execute(
-                "SELECT status FROM scrape_runs WHERE id = ?", (run_id,)
-            ).fetchone()
-            if row is None:
-                return False
-            if row["status"] == "running":
-                return False  # Never delete an actively running scrape
-            conn.execute("DELETE FROM scrape_logs WHERE run_id = ?", (run_id,))
-            conn.execute("DELETE FROM scrape_sources WHERE run_id = ?", (run_id,))
-            conn.execute("DELETE FROM scrape_runs WHERE id = ?", (run_id,))
-            return True
+            cursor = conn.execute(
+                "DELETE FROM scrape_runs WHERE id = ? AND status <> 'running'", (run_id,)
+            )
+            return cursor.rowcount > 0
 
     def delete_scrape_runs(self, keep_latest: int = 0) -> int:
         """Delete scrape history, keeping the latest N completed runs.
@@ -648,19 +584,13 @@ class Database:
         Never deletes actively running runs. Returns the number of runs deleted.
         """
         with self.connection() as conn:
-            # Get completed run IDs (excluding running)
-            rows = conn.execute(
-                "SELECT id FROM scrape_runs WHERE status != 'running' "
-                "ORDER BY id DESC"
-            ).fetchall()
-            all_ids = [row["id"] for row in rows]
-            # Keep the latest N
-            to_delete = all_ids[keep_latest:] if keep_latest > 0 else all_ids
-            for run_id in to_delete:
-                conn.execute("DELETE FROM scrape_logs WHERE run_id = ?", (run_id,))
-                conn.execute("DELETE FROM scrape_sources WHERE run_id = ?", (run_id,))
-                conn.execute("DELETE FROM scrape_runs WHERE id = ?", (run_id,))
-            return len(to_delete)
+            cursor = conn.execute(
+                "DELETE FROM scrape_runs WHERE id IN ("
+                "SELECT id FROM scrape_runs WHERE status <> 'running' "
+                "ORDER BY id DESC LIMIT -1 OFFSET ?)",
+                (max(keep_latest, 0),),
+            )
+            return cursor.rowcount
 
     def last_successful_scrape(self) -> str | None:
         """finished_at of the newest 'success' run (drives catch-up + UI display)."""

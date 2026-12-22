@@ -13,18 +13,16 @@ import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import Response as RawResponse
 
 from internhunt.db import Database
-from internhunt.relevance import annotate, query_listings
-from internhunt.import_url import ImportURLError, fetch_listing_from_url
+from internhunt.relevance import RelevanceRules, annotate, query_listings
+from internhunt.import_url import ImportURLError, fetch_listing_from_url, store_imported
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
     SpawnFailure,
     fail_stale_runs,
     start_scrape_via_subprocess,
-    upsert_listing,
 )
 from internhunt.schemas import (
     ConfigOut,
@@ -87,7 +85,7 @@ def listing_filters(
 FiltersDep = Annotated[dict, Depends(listing_filters)]
 
 
-def _rules(request: Request):
+def _rules(request: Request) -> RelevanceRules:
     return request.app.state.config.relevance
 
 
@@ -102,13 +100,13 @@ def _get_or_404(db: Database, listing_id: int) -> dict:
 
 
 @api_router.get("/listings", response_model=ListingListOut, tags=["listings"])
-def api_list_listings(request: Request, filters: Annotated[dict, Depends(listing_filters)]) -> dict:
+def api_list_listings(request: Request, filters: FiltersDep) -> dict:
     items, hidden = query_listings(_db(request), _rules(request), filters)
     return {"total": len(items), "hidden": hidden, "items": items}
 
 
 @api_router.get("/listings/export", tags=["listings"])
-def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
+def api_export_csv(request: Request, filters: FiltersDep) -> Response:
     """CSV export of the current filtered view (UTF-8 BOM for Excel)."""
     items, _ = query_listings(_db(request), _rules(request), filters)
     buffer = io.StringIO()
@@ -128,7 +126,7 @@ def api_export_csv(request: Request, filters: FiltersDep) -> RawResponse:
         writer.writerow(row)
     # utf-8-sig so Turkish characters survive Excel's default encoding.
     content = "\ufeff" + buffer.getvalue()
-    return RawResponse(
+    return Response(
         content=content.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="internhunt-listings.csv"'},
@@ -153,16 +151,9 @@ def api_import_listing_url(request: Request, payload: ListingImportIn) -> dict:
     except ImportURLError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    db = _db(request)
-    existing = db.get_listing_by_url(imported.listing.url) or (
-        db.get_listing_by_dedupe(imported.listing.company, imported.listing.title, imported.listing.location)
-    )
-    listing_id = upsert_listing(db, imported.listing, imported.source)
-    listing = db.get_listing(listing_id)
-    if listing is None:
-        raise HTTPException(status_code=500, detail="imported listing could not be loaded")
+    listing, created = store_imported(_db(request), imported)
     annotate(listing, _rules(request))
-    return {"listing": listing, "source": imported.source, "created": existing is None}
+    return {"listing": listing, "source": imported.source, "created": created}
 
 
 @api_router.patch("/listings/{listing_id}", response_model=ListingOut, tags=["listings"])

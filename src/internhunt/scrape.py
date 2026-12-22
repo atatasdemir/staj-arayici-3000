@@ -27,11 +27,11 @@ import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 
 from internhunt.config import Config, is_frozen, runtime_dir
-from internhunt.db import Database, make_dedupe_key, utcnow
+from internhunt.db import Database, insert_listing_row, make_dedupe_key, utcnow
 from internhunt.sources import SOURCE_LABELS, get_adapter_class
 from internhunt.sources.base import HttpClient, Listing
 
@@ -80,82 +80,48 @@ def upsert_listing(db: Database, item: Listing, source: str) -> int:
     `starred` and workflow statuses are never touched.
     """
     now = utcnow()
-    dedupe_key = make_dedupe_key(item.company, item.title, item.location)
-    incoming_url = item.url or ""
+    scraped = asdict(item)
+    scraped["dedupe_key"] = make_dedupe_key(item.company, item.title, item.location)
     with db.connection() as conn:
+        # Take the write lock first, so no other process can store or edit the
+        # same listing between the lookup and the write.
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT * FROM listings "
             "WHERE dedupe_key = ? OR (url <> '' AND url = ?) LIMIT 1",
-            (dedupe_key, incoming_url),
+            (scraped["dedupe_key"], item.url),
         ).fetchone()
+        if row is None:
+            new = {"sources": [source], "source_urls": [item.url] if item.url else []}
+            return insert_listing_row(conn, {**scraped, **new, "first_seen": now, "last_seen": now})
 
-    if row is None:
-        return db.insert_listing(
-            {
-                "kind": item.kind,
-                "title": item.title,
-                "company": item.company,
-                "location": item.location,
-                "sources": [source],
-                "source_urls": [incoming_url] if incoming_url else [],
-                "url": incoming_url,
-                "apply_url": item.apply_url,
-                "posted_date": item.posted_date,
-                "deadline": item.deadline,
-                "employment_type": item.employment_type,
-                "description": item.description,
-                "contact_email": item.contact_email,
-                "contact_phone": item.contact_phone,
-                "company_url": item.company_url,
-                "dedupe_key": dedupe_key,
-                "first_seen": now,
-                "last_seen": now,
-            }
-        )
-
-    sources = json.loads(row["sources"] or "[]")
-    source_urls = json.loads(row["source_urls"] or "[]")
-    if source not in sources:
-        sources.append(source)
-    if incoming_url and incoming_url not in source_urls:
-        source_urls.append(incoming_url)
-
-    status = "new" if row["status"] == "expired" else row["status"]
-    fields = {
-        "title": item.title or row["title"],
-        "company": item.company or row["company"],
-        "location": item.location or row["location"],
-        "url": incoming_url or row["url"],
-        "apply_url": item.apply_url or row["apply_url"],
-        "posted_date": item.posted_date or row["posted_date"],
-        "deadline": item.deadline or row["deadline"],
-        "employment_type": item.employment_type or row["employment_type"],
-        "description": item.description or row["description"],
-        "contact_email": item.contact_email or row["contact_email"],
-        "contact_phone": item.contact_phone or row["contact_phone"],
-        "company_url": item.company_url or row["company_url"],
-        "dedupe_key": dedupe_key,
-        "sources": json.dumps(sources, ensure_ascii=False),
-        "source_urls": json.dumps(source_urls, ensure_ascii=False),
-        "last_seen": now,
-        "status": status,
-    }
-    sets = ", ".join(f"{column} = ?" for column in fields)
-    params = list(fields.values()) + [row["id"]]
-    with db.connection() as conn:
+        sources = json.loads(row["sources"] or "[]")
+        source_urls = json.loads(row["source_urls"] or "[]")
+        if source not in sources:
+            sources.append(source)
+        if item.url and item.url not in source_urls:
+            source_urls.append(item.url)
+        del scraped["kind"]  # set once, when the listing is first stored
+        fields = {
+            **{column: value or row[column] for column, value in scraped.items()},
+            "sources": json.dumps(sources, ensure_ascii=False),
+            "source_urls": json.dumps(source_urls, ensure_ascii=False),
+            "last_seen": now,
+            "status": "new" if row["status"] == "expired" else row["status"],
+        }
         try:
-            conn.execute(f"UPDATE listings SET {sets} WHERE id = ?", params)
+            _update_listing_row(conn, row["id"], fields)
         except sqlite3.IntegrityError:
             # Another row already owns this url or dedupe key: keep the old
             # identity fields and refresh everything else.
-            for column in ("url", "dedupe_key"):
-                fields.pop(column, None)
-            sets = ", ".join(f"{column} = ?" for column in fields)
-            conn.execute(
-                f"UPDATE listings SET {sets} WHERE id = ?",
-                list(fields.values()) + [row["id"]],
-            )
+            del fields["url"], fields["dedupe_key"]
+            _update_listing_row(conn, row["id"], fields)
     return int(row["id"])
+
+
+def _update_listing_row(conn: sqlite3.Connection, listing_id: int, fields: dict) -> None:
+    sets = ", ".join(f"{column} = ?" for column in fields)
+    conn.execute(f"UPDATE listings SET {sets} WHERE id = ?", [*fields.values(), listing_id])
 
 
 def expire_missing(
@@ -172,20 +138,24 @@ def expire_missing(
     """
     if not successful_sources:
         return 0
-    expired = 0
-    for listing in db.list_listings(kind="listing"):
-        if listing["id"] in seen_ids:
-            continue
-        if listing["status"] not in EXPIRABLE_STATUSES:
-            continue
-        listing_sources = set(listing["sources"])
-        if not listing_sources or not listing_sources.issubset(successful_sources):
-            continue
-        if listing["last_seen"] >= run_started:
-            continue
-        db.update_listing(listing["id"], status="expired")
-        expired += 1
-    return expired
+    marks = ", ".join("?" * len(EXPIRABLE_STATUSES))
+    with db.connection() as conn:
+        # Lock first: a status the user sets meanwhile must not be overwritten.
+        conn.execute("BEGIN IMMEDIATE")
+        candidates = conn.execute(
+            "SELECT id, sources FROM listings "
+            f"WHERE kind = 'listing' AND last_seen < ? AND status IN ({marks})",
+            (run_started, *EXPIRABLE_STATUSES),
+        ).fetchall()
+        missing = [
+            (row["id"],)
+            for row in candidates
+            if row["id"] not in seen_ids
+            and (listing_sources := set(json.loads(row["sources"] or "[]")))
+            and listing_sources <= successful_sources
+        ]
+        conn.executemany("UPDATE listings SET status = 'expired' WHERE id = ?", missing)
+    return len(missing)
 
 
 # ----------------------------------------------------------------- engine run
@@ -205,13 +175,23 @@ def _describe(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
-def _accepts(adapter_cls: type, *names: str) -> bool:
-    """Whether the adapter's constructor takes these keyword arguments (test doubles may not)."""
-    try:
-        params = inspect.signature(adapter_cls.__init__).parameters
-    except (TypeError, ValueError):
-        return False
-    return all(name in params for name in names)
+def _adapter_options(source_id: str, adapter_cls: type, cfg: Config, db: Database) -> dict:
+    """Extra constructor arguments a source needs besides `http` and `log`.
+
+    Options the class does not take are left out, so a minimal adapter (or a
+    test double) works for any source id.
+    """
+    options: dict = {
+        "youthside": {"slugs": cfg.youthside_slugs},
+        "pagewatcher": {"watchers": cfg.watchers, "db": db},
+        "linkedin": {"settings": cfg.linkedin, "db": db},
+        "kockariyerim": {"companies": cfg.kockariyerim_companies},
+        "hirex": {"orgs": cfg.hirex_orgs},
+        "hrpeak": {"sites": cfg.hrpeak_sites},
+        "baykar": {"db": db},
+    }.get(source_id, {})
+    accepted = inspect.signature(adapter_cls).parameters
+    return {name: value for name, value in options.items() if name in accepted}
 
 
 def _fetch_source(
@@ -225,30 +205,13 @@ def _fetch_source(
     """
     http = adapter = None
     try:
-        extra_kwargs: dict = {}
-        if source_id == "youthside":
-            extra_kwargs["slugs"] = cfg.youthside_slugs
-        elif source_id == "pagewatcher":
-            extra_kwargs["watchers"] = cfg.watchers
-            extra_kwargs["db"] = db
-        elif source_id == "linkedin" and _accepts(adapter_cls, "db", "settings"):
-            extra_kwargs["db"] = db
-            extra_kwargs["settings"] = cfg.linkedin
-        elif source_id == "kockariyerim" and _accepts(adapter_cls, "companies"):
-            extra_kwargs["companies"] = cfg.kockariyerim_companies
-        elif source_id == "hirex" and _accepts(adapter_cls, "orgs"):
-            extra_kwargs["orgs"] = cfg.hirex_orgs
-        elif source_id == "hrpeak" and _accepts(adapter_cls, "sites"):
-            extra_kwargs["sites"] = cfg.hrpeak_sites
-        elif source_id == "baykar" and _accepts(adapter_cls, "db"):
-            extra_kwargs["db"] = db
         http = HttpClient(cfg.delay_min, cfg.delay_max)
         adapter = adapter_cls(
             http,
             log=lambda message, level="info": db.insert_scrape_log(
                 run_id, message, source=source_id, level=level
             ),
-            **extra_kwargs,
+            **_adapter_options(source_id, adapter_cls, cfg, db),
         )
         listings = adapter.search(cfg.keywords, cfg.cities)
         return _SourceOutcome(
@@ -277,162 +240,204 @@ def run_scrape(
     """
     db = Database(cfg.db_path)
     db.init()
+    targets = _select_targets(cfg, sources)
+    run_id, started_at = _open_run(db, run_id, triggered_by)
+    return _ScrapeRun(cfg, db, run_id, started_at, targets).execute(triggered_by)
 
-    if sources:
-        unknown = [sid for sid in sources if sid not in SOURCE_LABELS]
-        if unknown:
-            raise ValueError("unknown source(s): " + ", ".join(unknown))
-        targets = list(dict.fromkeys(sources))
-    else:
-        targets = [sid for sid, enabled in cfg.sources.items() if enabled]
 
+def _select_targets(cfg: Config, sources: list[str] | None) -> list[str]:
+    """Source ids to run, in config order (or as given on the command line)."""
+    if not sources:
+        return [sid for sid, enabled in cfg.sources.items() if enabled]
+    unknown = [sid for sid in sources if sid not in SOURCE_LABELS]
+    if unknown:
+        raise ValueError("unknown source(s): " + ", ".join(unknown))
+    return list(dict.fromkeys(sources))
+
+
+def _open_run(db: Database, run_id: int | None, triggered_by: str) -> tuple[int, str]:
+    """(id, started_at) of a new run row, or of the given one if it is still running."""
     if run_id is None:
         started_at = utcnow()
-        run_id = db.insert_scrape_run(triggered_by, "running", started_at)
-    else:
-        existing = db.get_scrape_run(run_id)
-        if existing is None:
-            raise ValueError(f"run {run_id} not found")
-        if existing["status"] != "running":
-            raise ValueError(f"run {run_id} is not running (status={existing['status']})")
-        started_at = existing["started_at"]
+        return db.insert_scrape_run(triggered_by, "running", started_at), started_at
+    existing = db.get_scrape_run(run_id)
+    if existing is None:
+        raise ValueError(f"run {run_id} not found")
+    if existing["status"] != "running":
+        raise ValueError(f"run {run_id} is not running (status={existing['status']})")
+    return run_id, existing["started_at"]
 
-    def log(message: str, level: str = "info", source: str | None = None) -> None:
-        db.insert_scrape_log(run_id, message, source=source, level=level)
 
-    print(f"[run #{run_id}] start: targets={','.join(targets) or 'none'}")
-    log(_WORKER_PID_LOG.format(pid=os.getpid()))
-    log(
-        f"run started (triggered_by={triggered_by}, "
-        f"targets={','.join(targets) or 'none'})"
-    )
+class _ScrapeRun:
+    """One run: fetches every target and stores the results.
 
-    successful: set[str] = set()
-    failed: set[str] = set()
-    skip_expiry: set[str] = set()
-    seen_ids: set[int] = set()
-    found_by: dict[int, dict[str, list[Listing]]] = {}  # listing id -> source -> items
-    attempted = 0
+    Only `_fetch` runs in worker threads. Everything that touches this object's
+    state (`_record`, `_reapply_shared`, expiry) runs on the main thread.
+    """
 
-    def record_skipped(source_id: str) -> None:
-        now = utcnow()
-        db.insert_scrape_source(
-            run_id, source_id, "skipped", started_at=now, finished_at=now
-        )
-        log(f"{source_id}: no adapter yet (later milestone)", "info", source_id)
-        print(f"[run #{run_id}] {source_id}: skipped (no adapter)")
+    def __init__(
+        self, cfg: Config, db: Database, run_id: int, started_at: str, targets: list[str]
+    ) -> None:
+        self.cfg = cfg
+        self.db = db
+        self.run_id = run_id
+        self.started_at = started_at
+        self.targets = targets
+        self.successful: set[str] = set()
+        self.failed: set[str] = set()
+        self.skip_expiry: set[str] = set()
+        self.seen_ids: set[int] = set()
+        # listing id -> source -> items
+        self.found_by: dict[int, dict[str, list[Listing]]] = {}
 
-    def record(outcome: _SourceOutcome) -> None:
-        """Store one finished source's listings and status. Main thread only."""
-        source_id, error = outcome.source_id, outcome.error
-        if not error:
-            try:
-                for item in outcome.listings:
-                    listing_id = upsert_listing(db, item, source_id)
-                    seen_ids.add(listing_id)
-                    by_source = found_by.setdefault(listing_id, {})
-                    by_source.setdefault(source_id, []).append(item)
-            except Exception as exc:
-                error = _describe(exc)
-        if error:
-            db.update_scrape_source(
-                run_id, source_id, status="failed", error=error, finished_at=utcnow()
-            )
-            failed.add(source_id)
-            log(f"{source_id}: FAILED - {error}", "error", source_id)
-            print(f"[run #{run_id}] {source_id}: FAILED - {error}")
-            return
-        count = len(outcome.listings)
-        db.update_scrape_source(
-            run_id, source_id, status="success", listings_found=count, finished_at=utcnow()
-        )
-        successful.add(source_id)
-        if outcome.skip_expiry:
-            skip_expiry.add(source_id)
-        log(f"{source_id}: {count} listing(s) stored", "info", source_id)
-        print(f"[run #{run_id}] {source_id}: {count} listing(s)")
+    def execute(self, triggered_by: str) -> dict:
+        """Run all targets; returns the finished run row."""
+        names = ",".join(self.targets) or "none"
+        self._print(f"start: targets={names}")
+        self._log(_WORKER_PID_LOG.format(pid=os.getpid()))
+        self._log(f"run started (triggered_by={triggered_by}, targets={names})")
 
-    if len(targets) > 1 and cfg.max_workers > 1:
         # Adapter modules are imported here, before any worker thread exists.
-        runnable: dict[str, type] = {}
-        for source_id in targets:
-            adapter_cls = get_adapter_class(source_id)
-            if adapter_cls is None:
-                record_skipped(source_id)
-            else:
-                db.insert_scrape_source(run_id, source_id, "pending")
-                runnable[source_id] = adapter_cls
-        attempted = len(runnable)
+        adapters = {sid: get_adapter_class(sid) for sid in self.targets}
+        if len(self.targets) > 1 and self.cfg.max_workers > 1:
+            self._run_parallel(adapters)
+        else:
+            self._run_sequential(adapters)
 
-        def work(source_id: str) -> _SourceOutcome:
-            db.update_scrape_source(
-                run_id, source_id, status="running", started_at=utcnow()
-            )
-            print(f"[run #{run_id}] {source_id}: running...")
-            return _fetch_source(source_id, runnable[source_id], cfg, db, run_id)
+        if not self.targets:
+            self._log("no enabled sources (config: sources)", "error")
+            self._print("no enabled sources")
+        elif not any(adapters.values()):
+            self._log("no source had an adapter; nothing ran", "error")
+        return self._finish()
+
+    # ---------------------------------------------------------------- running
+
+    def _run_sequential(self, adapters: dict[str, type | None]) -> None:
+        for source_id, adapter_cls in adapters.items():
+            if adapter_cls is None:
+                self._record_skipped(source_id)
+                continue
+            self.db.insert_scrape_source(self.run_id, source_id, "pending")
+            self._record(self._fetch(source_id, adapter_cls))
+
+    def _run_parallel(self, adapters: dict[str, type | None]) -> None:
+        for source_id, adapter_cls in adapters.items():
+            if adapter_cls is None:
+                self._record_skipped(source_id)
+            else:
+                self.db.insert_scrape_source(self.run_id, source_id, "pending")
 
         pool = ThreadPoolExecutor(
-            max_workers=min(cfg.max_workers, len(targets)), thread_name_prefix="scrape"
+            max_workers=min(self.cfg.max_workers, len(self.targets)),
+            thread_name_prefix="scrape",
         )
         try:
-            futures = {pool.submit(work, sid): sid for sid in runnable}
+            futures = {
+                pool.submit(self._fetch, source_id, adapter_cls): source_id
+                for source_id, adapter_cls in adapters.items()
+                if adapter_cls is not None
+            }
             for future in as_completed(futures):
                 try:
                     outcome = future.result()
                 except Exception as exc:  # e.g. the 'running' write or close() failed
                     outcome = _SourceOutcome(futures[future], error=_describe(exc))
-                record(outcome)
+                self._record(outcome)
         finally:
             # If we are leaving early (Ctrl+C, a DB error), don't start queued sources.
             pool.shutdown(cancel_futures=True)
+        self._reapply_shared()
 
-        # Sources were stored in the order they finished, and an upsert is
-        # last-writer-wins. Where several found the same listing, re-apply them
-        # in config order so its link and description don't depend on timing.
-        for by_source in found_by.values():
-            if len(by_source) > 1:
-                for source_id in targets:
-                    for item in by_source.get(source_id, ()):
-                        seen_ids.add(upsert_listing(db, item, source_id))
-    else:
-        for source_id in targets:
-            adapter_cls = get_adapter_class(source_id)
-            if adapter_cls is None:
-                record_skipped(source_id)
-                continue
-            attempted += 1
-            db.insert_scrape_source(run_id, source_id, "running", started_at=utcnow())
-            print(f"[run #{run_id}] {source_id}: running...")
-            record(_fetch_source(source_id, adapter_cls, cfg, db, run_id))
-
-    if not targets:
-        log("no enabled sources (config: sources)", "error")
-        print(f"[run #{run_id}] no enabled sources")
-    elif attempted == 0:
-        log("no source had an adapter; nothing ran", "error")
-
-    expired_count = expire_missing(db, seen_ids, successful - skip_expiry, started_at)
-    if expired_count:
-        log(
-            f"{expired_count} listing(s) no longer found -> marked expired",
-            "info",
+    def _fetch(self, source_id: str, adapter_cls: type) -> _SourceOutcome:
+        self.db.update_scrape_source(
+            self.run_id, source_id, status="running", started_at=utcnow()
         )
+        self._print(f"{source_id}: running...")
+        return _fetch_source(source_id, adapter_cls, self.cfg, self.db, self.run_id)
 
-    status = (
-        "success"
-        if successful and not failed
-        else "partial"
-        if successful
-        else "failed"
-    )
-    db.update_scrape_run(run_id, status=status, finished_at=utcnow())
-    log(
-        f"run finished: {status} ({len(successful)} ok, {len(failed)} failed, "
-        f"{expired_count} expired)",
-        "info",
-    )
-    print(f"[run #{run_id}] finish: {status}")
-    return db.get_scrape_run(run_id)  # type: ignore[return-value]
+    # ---------------------------------------------------------------- storing
+
+    def _record_skipped(self, source_id: str) -> None:
+        now = utcnow()
+        self.db.insert_scrape_source(
+            self.run_id, source_id, "skipped", started_at=now, finished_at=now
+        )
+        self._log(f"{source_id}: no adapter yet (later milestone)", source=source_id)
+        self._print(f"{source_id}: skipped (no adapter)")
+
+    def _record(self, outcome: _SourceOutcome) -> None:
+        """Store one finished source's listings and status."""
+        source_id, error = outcome.source_id, outcome.error
+        if not error:
+            try:
+                for item in outcome.listings:
+                    listing_id = upsert_listing(self.db, item, source_id)
+                    self.seen_ids.add(listing_id)
+                    by_source = self.found_by.setdefault(listing_id, {})
+                    by_source.setdefault(source_id, []).append(item)
+            except Exception as exc:
+                error = _describe(exc)
+        if error:
+            self.failed.add(source_id)
+            self.db.update_scrape_source(
+                self.run_id, source_id, status="failed", error=error, finished_at=utcnow()
+            )
+            self._log(f"{source_id}: FAILED - {error}", "error", source_id)
+            self._print(f"{source_id}: FAILED - {error}")
+            return
+        count = len(outcome.listings)
+        self.successful.add(source_id)
+        if outcome.skip_expiry:
+            self.skip_expiry.add(source_id)
+        self.db.update_scrape_source(
+            self.run_id,
+            source_id,
+            status="success",
+            listings_found=count,
+            finished_at=utcnow(),
+        )
+        self._log(f"{source_id}: {count} listing(s) stored", source=source_id)
+        self._print(f"{source_id}: {count} listing(s)")
+
+    def _reapply_shared(self) -> None:
+        """Make merged listings independent of which source finished last.
+
+        Sources were stored in the order they finished, and an upsert is
+        last-writer-wins. Where several found the same listing, re-apply them
+        in config order so its link and description don't depend on timing.
+        """
+        for by_source in self.found_by.values():
+            if len(by_source) > 1:
+                for source_id in self.targets:
+                    for item in by_source.get(source_id, ()):
+                        self.seen_ids.add(upsert_listing(self.db, item, source_id))
+
+    def _finish(self) -> dict:
+        expired = expire_missing(
+            self.db, self.seen_ids, self.successful - self.skip_expiry, self.started_at
+        )
+        if expired:
+            self._log(f"{expired} listing(s) no longer found -> marked expired")
+        if not self.successful:
+            status = "failed"
+        else:
+            status = "partial" if self.failed else "success"
+        self.db.update_scrape_run(self.run_id, status=status, finished_at=utcnow())
+        self._log(
+            f"run finished: {status} ({len(self.successful)} ok, "
+            f"{len(self.failed)} failed, {expired} expired)"
+        )
+        self._print(f"finish: {status}")
+        return self.db.get_scrape_run(self.run_id)  # type: ignore[return-value]
+
+    # -------------------------------------------------------------- reporting
+
+    def _log(self, message: str, level: str = "info", source: str | None = None) -> None:
+        self.db.insert_scrape_log(self.run_id, message, source=source, level=level)
+
+    def _print(self, message: str) -> None:
+        print(f"[run #{self.run_id}] {message}")
 
 
 # --------------------------------------------------- subprocess integration

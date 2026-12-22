@@ -288,6 +288,98 @@ def _resolve_path(raw: str | Path) -> Path:
     return path
 
 
+def _read_yaml(path: Path) -> dict:
+    if not path.is_file():
+        raise FileNotFoundError(f"config file not found: {path}")
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: top level of config.yaml must be a mapping")
+    return data
+
+
+def _mapping_list(data: dict, key: str, default: list[dict]) -> list[dict]:
+    value = data.get(key, default)
+    if not isinstance(value, list):
+        raise ValueError(f"config.yaml: {key} must be a list")
+    return list(value)
+
+
+def _yaml_settings(data: dict, default: Config) -> dict:
+    """Config fields from config.yaml; missing keys keep their default."""
+    # A key left empty in YAML ("sources:") arrives as None and means "not set".
+    delay = data.get("delay_seconds") or {}
+    if not isinstance(delay, dict):
+        raise ValueError("config.yaml: delay_seconds must be a mapping with min/max")
+    sources = data.get("sources")
+    if sources is None:
+        sources = {}
+    if not isinstance(sources, dict):
+        raise ValueError("config.yaml: sources must be a mapping of id -> bool")
+    settings = {
+        name: _str_list(data.get(name), getattr(default, name))
+        for name in (
+            "keywords",
+            "cities",
+            "youthside_slugs",
+            "kockariyerim_companies",
+            "hirex_orgs",
+            "hrpeak_sites",
+        )
+    }
+    return {
+        **settings,
+        "reminders": _mapping_list(data, "reminders", default.reminders),
+        "watchers": _mapping_list(data, "watchers", default.watchers),
+        "db_path": _resolve_path(data.get("db_path", "data/internhunt.db")),
+        "catch_up_hours": int(data.get("catch_up_hours", default.catch_up_hours)),
+        "host": str(data.get("host", default.host)),
+        "port": int(data.get("port", default.port)),
+        "delay_min": float(delay.get("min", default.delay_min)),
+        "delay_max": float(delay.get("max", default.delay_max)),
+        "max_workers": int(data.get("max_workers", default.max_workers)),
+        "sources": {**DEFAULT_SOURCES, **{str(k): bool(v) for k, v in sources.items()}},
+        "seed_demo_data": bool(data.get("seed_demo_data", default.seed_demo_data)),
+        "relevance": RelevanceRules.from_config(data.get("relevance")),
+        "linkedin": _linkedin_settings(data.get("linkedin")),
+    }
+
+
+def _env_settings() -> dict:
+    """Config fields set through INTERNHUNT_* variables (only the ones present)."""
+    db_path = _env("INTERNHUNT_DB_PATH")
+    settings = {
+        "db_path": _resolve_path(db_path) if db_path else None,
+        "catch_up_hours": _env_int("INTERNHUNT_CATCH_UP_HOURS"),
+        "host": _env("INTERNHUNT_HOST"),
+        "port": _env_int("INTERNHUNT_PORT"),
+        "delay_min": _env_float("INTERNHUNT_DELAY_MIN"),
+        "delay_max": _env_float("INTERNHUNT_DELAY_MAX"),
+        "max_workers": _env_int("INTERNHUNT_MAX_WORKERS"),
+        "keywords": _env_list("INTERNHUNT_KEYWORDS"),
+        "cities": _env_list("INTERNHUNT_CITIES"),
+        "auth_password": _env("INTERNHUNT_AUTH_PASSWORD"),
+        "seed_demo_data": _env_bool("INTERNHUNT_SEED_DEMO_DATA"),
+    }
+    return {name: value for name, value in settings.items() if value is not None}
+
+
+def _validate(cfg: Config) -> None:
+    if cfg.catch_up_hours < 0:
+        raise ValueError("catch_up_hours must be >= 0")
+    if not 1 <= cfg.port <= 65535:
+        raise ValueError(f"port must be in 1..65535, got {cfg.port}")
+    if cfg.delay_min < 0 or cfg.delay_max < 0:
+        raise ValueError("delay_seconds values must be >= 0")
+    if cfg.delay_min > cfg.delay_max:
+        raise ValueError(
+            f"delay_seconds.min ({cfg.delay_min}) > delay_seconds.max ({cfg.delay_max})"
+        )
+    if cfg.max_workers < 1:
+        raise ValueError(f"max_workers must be >= 1, got {cfg.max_workers}")
+
+
 def load_config(path: Path | str | None = None) -> Config:
     """Load configuration. `path=None` uses INTERNHUNT_CONFIG, then <root>/config.yaml.
 
@@ -295,120 +387,15 @@ def load_config(path: Path | str | None = None) -> Config:
     requested file that does not exist raises FileNotFoundError.
     """
     if path is None:
-        env_path = _env("INTERNHUNT_CONFIG")
-        if env_path:
-            path = Path(env_path).expanduser()
-        else:
-            candidate = runtime_dir() / "config.yaml"
-            path = candidate if candidate.is_file() else None
-    else:
-        path = Path(path)
-
-    data: dict = {}
+        path = _env("INTERNHUNT_CONFIG")
     if path is not None:
-        if not path.is_file():
-            raise FileNotFoundError(f"config file not found: {path}")
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if loaded is None:
-            loaded = {}
-        if not isinstance(loaded, dict):
-            raise ValueError(f"{path}: top level of config.yaml must be a mapping")
-        data = loaded
+        path = Path(path).expanduser()
+    elif (default_file := runtime_dir() / "config.yaml").is_file():
+        path = default_file
 
-    cfg = default_config()
-
-    keywords = _str_list(data.get("keywords"), cfg.keywords)
-    cities = _str_list(data.get("cities"), cfg.cities)
-    reminders = data.get("reminders", cfg.reminders)
-    if not isinstance(reminders, list):
-        raise ValueError("config.yaml: reminders must be a list")
-    youthside_slugs = _str_list(data.get("youthside_slugs"), cfg.youthside_slugs)
-    kockariyerim_companies = _str_list(data.get("kockariyerim_companies"), cfg.kockariyerim_companies)
-    hirex_orgs = _str_list(data.get("hirex_orgs"), cfg.hirex_orgs)
-    hrpeak_sites = _str_list(data.get("hrpeak_sites"), cfg.hrpeak_sites)
-    watchers = data.get("watchers", cfg.watchers)
-    if not isinstance(watchers, list):
-        raise ValueError("config.yaml: watchers must be a list")
-
-    db_path = _resolve_path(data.get("db_path", "data/internhunt.db"))
-    catch_up_hours = int(data.get("catch_up_hours", cfg.catch_up_hours))
-    host = str(data.get("host", cfg.host))
-    port = int(data.get("port", cfg.port))
-
-    delay = data.get("delay_seconds") or {}
-    if not isinstance(delay, dict):
-        raise ValueError("config.yaml: delay_seconds must be a mapping with min/max")
-    delay_min = float(delay.get("min", cfg.delay_min))
-    delay_max = float(delay.get("max", cfg.delay_max))
-    max_workers = int(data.get("max_workers", cfg.max_workers))
-
-    sources = dict(DEFAULT_SOURCES)
-    yaml_sources = data.get("sources")
-    if yaml_sources is not None:
-        if not isinstance(yaml_sources, dict):
-            raise ValueError("config.yaml: sources must be a mapping of id -> bool")
-        sources.update({str(k): bool(v) for k, v in yaml_sources.items()})
-
-    seed_demo_data = bool(data.get("seed_demo_data", cfg.seed_demo_data))
-    relevance = RelevanceRules.from_config(data.get("relevance"))
-    linkedin = _linkedin_settings(data.get("linkedin"))
-
-    # --- environment overrides (highest precedence) ---
-    if (value := _env("INTERNHUNT_DB_PATH")) is not None:
-        db_path = _resolve_path(value)
-    if (value := _env_int("INTERNHUNT_CATCH_UP_HOURS")) is not None:
-        catch_up_hours = value
-    if (value := _env("INTERNHUNT_HOST")) is not None:
-        host = value
-    if (value := _env_int("INTERNHUNT_PORT")) is not None:
-        port = value
-    if (value := _env_float("INTERNHUNT_DELAY_MIN")) is not None:
-        delay_min = value
-    if (value := _env_float("INTERNHUNT_DELAY_MAX")) is not None:
-        delay_max = value
-    if (value := _env_int("INTERNHUNT_MAX_WORKERS")) is not None:
-        max_workers = value
-    if (value := _env_list("INTERNHUNT_KEYWORDS")) is not None:
-        keywords = value
-    if (value := _env_list("INTERNHUNT_CITIES")) is not None:
-        cities = value
-    if (value := _env("INTERNHUNT_AUTH_PASSWORD")) is not None:
-        cfg = replace(cfg, auth_password=value)
-    if (value := _env_bool("INTERNHUNT_SEED_DEMO_DATA")) is not None:
-        seed_demo_data = value
-
-    # --- validation ---
-    if catch_up_hours < 0:
-        raise ValueError("catch_up_hours must be >= 0")
-    if not 1 <= port <= 65535:
-        raise ValueError(f"port must be in 1..65535, got {port}")
-    if delay_min < 0 or delay_max < 0:
-        raise ValueError("delay_seconds values must be >= 0")
-    if delay_min > delay_max:
-        raise ValueError(f"delay_seconds.min ({delay_min}) > delay_seconds.max ({delay_max})")
-    if max_workers < 1:
-        raise ValueError(f"max_workers must be >= 1, got {max_workers}")
-
-    return replace(
-        cfg,
-        keywords=keywords,
-        cities=cities,
-        reminders=list(reminders),
-        db_path=db_path,
-        catch_up_hours=catch_up_hours,
-        host=host,
-        port=port,
-        delay_min=delay_min,
-        delay_max=delay_max,
-        max_workers=max_workers,
-        sources=sources,
-        youthside_slugs=youthside_slugs,
-        kockariyerim_companies=kockariyerim_companies,
-        hirex_orgs=hirex_orgs,
-        hrpeak_sites=hrpeak_sites,
-        watchers=list(watchers),
-        seed_demo_data=seed_demo_data,
-        relevance=relevance,
-        linkedin=linkedin,
-        config_path=path,
-    )
+    default = default_config()
+    data = _read_yaml(path) if path is not None else {}
+    settings = {**_yaml_settings(data, default), **_env_settings()}
+    cfg = replace(default, **settings, config_path=path)
+    _validate(cfg)
+    return cfg

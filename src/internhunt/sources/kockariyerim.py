@@ -47,7 +47,8 @@ from internhunt.sources.base import (
     SourceError,
     has_internship_signal,
 )
-from internhunt.sources.youthside import is_country_level_location, parse_tr_date
+from internhunt.sources.parsing import is_country_level_location, node_text, parse_tr_date
+from internhunt.text import fold
 
 BASE_URL = "https://www.kockariyerim.com"
 LIST_URL = f"{BASE_URL}/jobAd/list"
@@ -55,19 +56,6 @@ STAJ_TYPE = "4"  # "Staj" checkbox data-value in the list filter
 MAX_PAGES = 10  # safety net; the whole site had 3 pages in Dec 2026
 
 _TITLE_SUFFIX_RE = re.compile(r"\s*\|\s*Koç Kariyerim\s*$", re.I)
-_WS_RE = re.compile(r"\s+")
-
-
-def _text(node) -> str:
-    return _WS_RE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
-
-
-def _fold(value: str) -> str:
-    import unicodedata
-
-    value = (value or "").replace("\u0130", "I").replace("\u0131", "i")
-    folded = unicodedata.normalize("NFKD", value)
-    return "".join(c for c in folded if not unicodedata.combining(c)).casefold()
 
 
 def parse_list(html: str, page_url: str = LIST_URL) -> tuple[list[dict], int | None, str | None]:
@@ -81,14 +69,14 @@ def parse_list(html: str, page_url: str = LIST_URL) -> tuple[list[dict], int | N
     cards: list[dict] = []
     for frame in soup.select(".inner-frame"):
         link = frame.select_one('a[href*="/jobAd/"]')
-        title = _text(frame.select_one("h4.portlet__body-header"))
+        title = node_text(frame.select_one("h4.portlet__body-header"))
         if link is None or not title:
             continue
-        location = _text(frame.select_one("label.portlet__body-label_location"))
+        location = node_text(frame.select_one("label.portlet__body-label_location"))
         cards.append(
             {
                 "title": title,
-                "company": _text(frame.select_one("p.portlet__body-paragraph")),
+                "company": node_text(frame.select_one("p.portlet__body-paragraph")),
                 "location": re.sub(r"\s*/\s*", ", ", location).strip(", "),
                 "url": urljoin(page_url, link["href"]),
             }
@@ -101,9 +89,9 @@ def parse_list(html: str, page_url: str = LIST_URL) -> tuple[list[dict], int | N
 def parse_detail(html: str) -> dict:
     """Fields from a /jobAd/<slug>/<guid> page; missing ones are empty strings."""
     soup = BeautifulSoup(html, "html.parser")
-    title = _text(soup.select_one("h1.job-title"))
+    title = node_text(soup.select_one("h1.job-title"))
     title = _TITLE_SUFFIX_RE.sub("", title)
-    location = _text(soup.select_one(".job-location"))
+    location = node_text(soup.select_one(".job-location"))
     # The h1 appends ", <city>"; drop it when it repeats the location's city.
     city = location.split(",")[0].strip()
     if city and title.endswith(f", {city}"):
@@ -111,28 +99,28 @@ def parse_detail(html: str) -> dict:
     parts: list[str] = []
     for heading in soup.select("h2.job-description-title"):
         body = heading.find_next_sibling("div", class_="job-description-raw")
-        head = _text(heading)
+        head = node_text(heading)
         if head:
             parts.append(head)
         if body is not None:
             for item in body.find_all(["p", "li"]):
-                line = _text(item)
+                line = node_text(item)
                 if line:
                     parts.append(("- " if item.name == "li" else "") + line)
     return {
         "title": title,
-        "company": _text(soup.select_one(".job-company")),
+        "company": node_text(soup.select_one(".job-company")),
         "location": location,
-        "deadline": parse_tr_date(_text(soup.select_one(".job-ad_end-date-value"))),
+        "deadline": parse_tr_date(node_text(soup.select_one(".job-ad_end-date-value"))),
         "description": "\n".join(parts),
     }
 
 
 def city_ok(location: str, cities: list[str]) -> bool:
-    wanted = [_fold(c) for c in cities if c and c.strip()]
+    wanted = [fold(c) for c in cities if c and c.strip()]
     if not wanted or not location or is_country_level_location(location):
         return True
-    folded = _fold(location)
+    folded = fold(location)
     return any(city in folded for city in wanted)
 
 
@@ -192,11 +180,11 @@ class KocKariyerimAdapter(SourceAdapter):
             )
             return []
 
-        wanted = {_fold(c) for c in self.companies}
+        wanted = {fold(c) for c in self.companies}
         listings: list[Listing] = []
         dropped_company = dropped_city = 0
         for card in merged.values():
-            if wanted and _fold(card["company"]) not in wanted:
+            if wanted and fold(card["company"]) not in wanted:
                 dropped_company += 1
                 continue
             if not city_ok(card["location"], locations):

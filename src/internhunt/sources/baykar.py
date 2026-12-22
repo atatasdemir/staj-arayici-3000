@@ -29,12 +29,12 @@ Site facts (verified live in a browser, Dec 2026):
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from bs4 import BeautifulSoup
 
 from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
-from internhunt.sources.youthside import parse_tr_date
+from internhunt.sources.parsing import node_text, parse_tr_date
+from internhunt.text import fold
 
 BASE_URL = "https://kariyer.baykartech.com"
 TYPES_URL = f"{BASE_URL}/tr/basvuru/serializerProgramTypeSerializerListViewSet/"
@@ -44,18 +44,6 @@ DETAIL_URL = f"{BASE_URL}/tr/acik-pozisyonlar/detay/{{slug}}"
 COMPANY = "Baykar"
 MAX_PAGES = 30  # 12 programs a page; 141 programs = 12 pages in Dec 2026
 
-_WS_RE = re.compile(r"\s+")
-
-
-def _fold(value: str) -> str:
-    value = (value or "").replace("\u0130", "I").replace("\u0131", "i")
-    folded = unicodedata.normalize("NFKD", value)
-    return "".join(c for c in folded if not unicodedata.combining(c)).casefold()
-
-
-def _text(node) -> str:
-    return _WS_RE.sub(" ", node.get_text(" ", strip=True)).strip() if node else ""
-
 
 def internship_types(data: dict) -> list[dict]:
     """Types whose name says staj/intern (e.g. "2027 Yaz Dönemi Staj")."""
@@ -64,7 +52,7 @@ def internship_types(data: dict) -> list[dict]:
         raise SourceError("baykar: unexpected program type response (no 'results')")
     return [
         t for t in results
-        if isinstance(t, dict) and re.search(r"\b(staj|intern)", _fold(str(t.get("text", ""))))
+        if isinstance(t, dict) and re.search(r"\b(staj|intern)", fold(str(t.get("text", ""))))
     ]
 
 
@@ -87,12 +75,12 @@ def season_deadlines(html: str) -> dict[str, str]:
     soup = BeautifulSoup(html, "html.parser")
     deadlines: dict[str, str] = {}
     for block in soup.select("div.internContentLeft"):
-        name = _text(block.find("h4"))
+        name = node_text(block.find("h4"))
         for item in block.select("li"):
-            if "son basvuru" in _fold(_text(item.find("h5"))):
-                date = parse_tr_date(_text(item.find("p")))
+            if "son basvuru" in fold(node_text(item.find("h5"))):
+                date = parse_tr_date(node_text(item.find("p")))
                 if name and date:
-                    deadlines[_fold(name)] = date
+                    deadlines[fold(name)] = date
                 break
     return deadlines
 
@@ -107,7 +95,7 @@ def parse_detail(html: str) -> str:
         tag.decompose()
     lines: list[str] = []
     for item in box.find_all(["p", "li"]):
-        line = _text(item)
+        line = node_text(item)
         if line:
             lines.append(("- " if item.name == "li" else "") + line)
     return "\n".join(lines)
@@ -148,7 +136,7 @@ class BaykarAdapter(SourceAdapter):
             programs, complete = self._programs(kind)
             if not complete:
                 self.skip_expiry = True
-            deadline = deadlines.get(_fold(str(kind.get("text", ""))))
+            deadline = deadlines.get(fold(str(kind.get("text", ""))))
             self.log(
                 f"baykar: {len(programs)} open program(s) in '{kind.get('text')}'"
                 + (f", deadline {deadline}" if deadline else ""),
