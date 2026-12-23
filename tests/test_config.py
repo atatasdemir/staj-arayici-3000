@@ -121,6 +121,24 @@ def test_invalid_delay_range_raises(tmp_path: Path):
         load_config(path)
 
 
+def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
+    from internhunt.config import LinkedInSettings, project_root
+
+    assert LinkedInSettings().to_public_dict() == {
+        "max_searches_per_run": 2,
+        "search_delay_seconds": {"min": 30.0, "max": 60.0},
+        "cooldown_hours": 12.0,
+        "posted_within_days": 14,
+    }
+    for name in ("config.yaml", "config.example.yaml"):
+        assert load_config(project_root() / name).linkedin == LinkedInSettings()
+
+    path = tmp_path / "config.yaml"
+    path.write_text("linkedin:\n  posted_within_days: -1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="posted_within_days"):
+        load_config(path)
+
+
 def test_max_workers_default_yaml_and_env(tmp_path: Path, monkeypatch):
     assert default_config().max_workers == 4
     path = tmp_path / "config.yaml"

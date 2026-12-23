@@ -20,10 +20,12 @@ Site facts (verified during milestone 4):
   "add listing by URL" fallback can be used.
 - Pacing across runs (when the scrape engine passes ``db`` and ``settings``,
   config ``linkedin:``): a run sends at most ``max_searches_per_run``
-  keyword/city searches, paced ``search_delay_seconds`` apart, and the next run
-  continues the rotation where this one stopped (cursor in ``source_state``),
-  so every query is covered over a few runs instead of the same first queries
-  being sent every time until LinkedIn answers 429. After a block, LinkedIn is
+  keyword/city searches, paced ``search_delay_seconds`` apart, those that have
+  gone longest without a success first, shuffled among equals (history in
+  ``source_state``). A failed search does not count as done, but goes to the
+  back for one run. Only postings from the last ``posted_within_days`` are
+  asked for; one search is one request whatever it returns, so this saves
+  detail fetches, not searches. After a block, LinkedIn is
   not contacted at all for ``cooldown_hours``. Cards whose URL is already
   stored with a description get no detail fetch, so only new postings cost a
   ``/jobs/view/`` request. None of this works around a block: it only sends
@@ -49,6 +51,8 @@ Selectors/URL patterns (kept here, never guessed):
 
 from __future__ import annotations
 
+import json
+import random
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -496,12 +500,16 @@ def location_ok(location: str, cities: list[str]) -> bool:
 
 
 # source_state keys (table in db.py).
-STATE_NEXT_QUERY = "next_query"
+STATE_QUERY_HISTORY = "query_history"
 STATE_BLOCKED_UNTIL = "blocked_until"
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _query_key(pair: tuple[str, str]) -> str:
+    return " | ".join(pair)
 
 
 class LinkedInAdapter(SourceAdapter):
@@ -515,6 +523,7 @@ class LinkedInAdapter(SourceAdapter):
         db=None,
         settings=None,
         now=_now,
+        shuffle=random.shuffle,
     ) -> None:
         super().__init__(http, log=log)
         if search_delay is None:
@@ -528,6 +537,10 @@ class LinkedInAdapter(SourceAdapter):
         self.db = db
         self.settings = settings
         self._now = now
+        self._shuffle = shuffle
+        # Query keys that worked / failed in this run.
+        self._completed: list[str] = []
+        self._failed: list[str] = []
         # Set once a search or detail fetch is blocked; then card-only for the run.
         self._details_blocked = False
         self._cooldown_started = False
@@ -567,24 +580,56 @@ class LinkedInAdapter(SourceAdapter):
             "warning",
         )
 
-    def _rotate(self, pairs: list[tuple[str, str]]) -> tuple[list[tuple[str, str]], int]:
-        """This run's queries: up to the budget, starting at the stored cursor."""
-        if not pairs:
-            return pairs, 0
+    def _load_history(self) -> dict:
+        """{"done": {query: when it last worked}, "failed": [queries the last run failed on]}."""
         try:
-            start = int(self._state(STATE_NEXT_QUERY) or 0) % len(pairs)
-        except ValueError:
-            start = 0
-        ordered = pairs[start:] + pairs[:start]
-        budget = self.settings.max_searches_per_run if self.settings is not None else len(pairs)
-        return ordered[:budget], start
+            history = json.loads(self._state(STATE_QUERY_HISTORY) or "{}")
+            return {"done": dict(history.get("done", {})), "failed": list(history.get("failed", []))}
+        except (ValueError, TypeError, AttributeError):
+            return {"done": {}, "failed": []}
+
+    def _save_history(self, all_pairs: list[tuple[str, str]]) -> None:
+        """Remember what this run's searches did, for the next run's order."""
+        done = self._load_history()["done"] | dict.fromkeys(
+            self._completed, self._now().isoformat(timespec="seconds")
+        )
+        current = {_query_key(pair) for pair in all_pairs}
+        history = {
+            "done": {key: when for key, when in done.items() if key in current},
+            "failed": self._failed,
+        }
+        self._set_state(STATE_QUERY_HISTORY, json.dumps(history, ensure_ascii=False))
+
+    def _pick_queries(self, pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+        """This run's searches: the longest without a success first, ties shuffled.
+
+        Searches the last run failed on go to the back for this one run, so a
+        search that keeps getting blocked cannot hold up the others.
+        """
+        if self.db is None or self.settings is None:
+            return pairs
+        history = self._load_history()
+        ordered = list(pairs)
+        self._shuffle(ordered)
+        # Stable sort: the shuffled order survives among equals. Never done = "".
+        ordered.sort(
+            key=lambda pair: (
+                _query_key(pair) in history["failed"],
+                history["done"].get(_query_key(pair), ""),
+            )
+        )
+        return ordered[: self.settings.max_searches_per_run]
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         if not keywords:
             raise SourceError("no keywords configured (config: keywords)")
 
         cities = [c for c in (locations or []) if c and c.strip()]
-        all_pairs = [(keyword, city) for keyword in keywords for city in locations or [""]]
+        all_pairs = list(
+            dict.fromkeys((keyword, city) for keyword in keywords for city in locations or [""])
+        )
+        self._completed = []
+        self._failed = []
         self._details_blocked = False
         self._cooldown_started = False
         self.skip_expiry = False
@@ -601,32 +646,41 @@ class LinkedInAdapter(SourceAdapter):
             )
             return []
 
-        cards = self._search_cards(all_pairs)
-        return self._to_listings(cards, cities)
+        try:
+            cards = self._search_cards(all_pairs)
+        except SourceError:
+            self._save_history(all_pairs)
+            raise
+        listings = self._to_listings(cards, cities)
+        # Only now: if the process is killed while waiting between requests, the
+        # cards are lost, so those searches must not count as done.
+        self._save_history(all_pairs)
+        return listings
 
     def _search_cards(self, all_pairs: list[tuple[str, str]]) -> dict[str, Card]:
         """Send this run's share of the keyword/city searches; cards keyed by URL.
 
         Sets `skip_expiry` when the result is partial. Raises SourceError when
-        no search produced a card.
+        no search produced a card, unless a narrowed run simply found nothing.
         """
         cards: dict[str, Card] = {}
         failures: list[str] = []
-        pairs, start = self._rotate(all_pairs)
+        pairs = self._pick_queries(all_pairs)
+        days = self.settings.posted_within_days if self.settings is not None else 0
         if len(pairs) < len(all_pairs):
             self.log(
                 f"linkedin: sending {len(pairs)} of {len(all_pairs)} search queries this run "
-                f"(linkedin.max_searches_per_run), starting at query {start + 1}; "
-                "the next run continues from there",
+                "(linkedin.max_searches_per_run), the longest-waiting ones first",
                 "info",
             )
-        completed = 0
         for index, (keyword, location) in enumerate(pairs):
             params = list(SEARCH_FIXED_PARAMS) + [("keywords", keyword)]
             if location:
                 # Scope the configured city to Türkiye so the public search
                 # does not return US/foreign postings for the same keyword.
                 params.append(("location", build_location_param(location)))
+            if days:
+                params.append(("f_TPR", f"r{days * 86400}"))
             try:
                 response = self.http.get(
                     SEARCH_URL,
@@ -638,6 +692,7 @@ class LinkedInAdapter(SourceAdapter):
             except SourceError as exc:
                 # Surface as clear block/error for this source; don't hide.
                 failures.append(f"{keyword}/{location or 'any'}: {exc}")
+                self._failed.append(_query_key((keyword, location)))
                 self.log(f"search blocked/failed for {keyword!r} {location!r}: {exc}", "warning")
                 if _is_block(exc):
                     self._trip_search_breaker(
@@ -645,9 +700,8 @@ class LinkedInAdapter(SourceAdapter):
                     )
                     self._start_cooldown()
                     break
-                completed += 1
                 continue
-            completed += 1
+            self._completed.append(_query_key((keyword, location)))
             fresh = 0
             for card in found:
                 if card.url not in cards:
@@ -658,13 +712,11 @@ class LinkedInAdapter(SourceAdapter):
                 "info",
             )
 
-        # The blocked query is retried first next run.
-        if all_pairs:
-            self._set_state(STATE_NEXT_QUERY, str((start + completed) % len(all_pairs)))
-
         # A query that failed or was never sent says nothing about whether the
-        # listings only it would have found still exist.
-        self.skip_expiry = bool(failures) or len(pairs) < len(all_pairs)
+        # listings only it would have found still exist. Neither does a date
+        # filter: older postings are missing from the results but may be open.
+        narrowed = len(pairs) < len(all_pairs) or days > 0
+        self.skip_expiry = bool(failures) or narrowed
 
         if not cards:
             if failures:
@@ -674,6 +726,15 @@ class LinkedInAdapter(SourceAdapter):
                     "Try again later or use 'Add listing by URL'. "
                     f"First error: {failures[0]}"
                 )
+            if narrowed:
+                # A few searches over recent postings can honestly find nothing.
+                self.log(
+                    "linkedin: this run's searches returned no postings"
+                    + (f" from the last {days} days" if days else "")
+                    + "; if every run says this, the page structure may have changed",
+                    "warning",
+                )
+                return cards
             raise SourceError(
                 "0 results for every keyword/location - page structure changed, "
                 "blocked, or keywords/locations are too narrow"
@@ -726,13 +787,13 @@ class LinkedInAdapter(SourceAdapter):
                 f"configured cities/Türkiye ({', '.join(cities) or 'none configured'})",
                 "info",
             )
-        if not listings:
+        if cards and not listings:
             self.log(
                 "linkedin: 0 listings after filtering - every parsed card was "
                 "a non-internship title or a foreign/out-of-city location",
                 "warning",
             )
-        else:
+        elif listings:
             self.log(
                 f"linkedin: {len(listings)} listing(s) kept of {len(cards)} parsed card(s)",
                 "info",

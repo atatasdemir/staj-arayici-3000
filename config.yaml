@@ -100,16 +100,18 @@ watchers:
     url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
 
 # LinkedIn pacing. Logged-out search is rate limited by volume, so each run
-# sends at most `max_searches_per_run` keyword x city searches and the next run
-# continues the rotation. After a 429/authwall LinkedIn is left alone for
-# `cooldown_hours` (other sources still run). This sends fewer requests; it
-# never works around a block.
+# sends at most `max_searches_per_run` keyword x city searches: the ones that have
+# waited longest go first, in shuffled order. After a 429/authwall LinkedIn is
+# left alone for `cooldown_hours` (other sources still run). Only postings from
+# the last `posted_within_days` are searched (0 = any age). This sends fewer
+# requests; it never works around a block.
 linkedin:
-  max_searches_per_run: 5
+  max_searches_per_run: 2
   search_delay_seconds:
-    min: 8
-    max: 15
-  cooldown_hours: 6
+    min: 30
+    max: 60
+  cooldown_hours: 12
+  posted_within_days: 14
 
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:
