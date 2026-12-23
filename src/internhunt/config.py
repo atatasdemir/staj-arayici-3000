@@ -107,21 +107,24 @@ class LinkedInSettings:
     """Pacing for the LinkedIn adapter (config.yaml ``linkedin:``).
 
     LinkedIn rate limits logged-out search by volume, so a run sends at most
-    ``max_searches_per_run`` keyword/city searches and the next run continues
-    where this one stopped. After a block (429/403/999/authwall) LinkedIn is
-    left alone for ``cooldown_hours``.
+    ``max_searches_per_run`` keyword/city searches, the longest-waiting ones
+    first. After a block (429/403/999/authwall) LinkedIn is left alone for
+    ``cooldown_hours``. ``posted_within_days`` limits searches to recent
+    postings (0 = any age).
     """
 
-    max_searches_per_run: int = 5
-    search_delay_min: float = 8.0
-    search_delay_max: float = 15.0
-    cooldown_hours: float = 6.0
+    max_searches_per_run: int = 2
+    search_delay_min: float = 30.0
+    search_delay_max: float = 60.0
+    cooldown_hours: float = 12.0
+    posted_within_days: int = 14
 
     def to_public_dict(self) -> dict:
         return {
             "max_searches_per_run": self.max_searches_per_run,
             "search_delay_seconds": {"min": self.search_delay_min, "max": self.search_delay_max},
             "cooldown_hours": self.cooldown_hours,
+            "posted_within_days": self.posted_within_days,
         }
 
 
@@ -139,6 +142,7 @@ def _linkedin_settings(data) -> LinkedInSettings:
         search_delay_min=float(delay.get("min", default.search_delay_min)),
         search_delay_max=float(delay.get("max", default.search_delay_max)),
         cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
+        posted_within_days=int(data.get("posted_within_days", default.posted_within_days)),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("linkedin.max_searches_per_run must be >= 1")
@@ -146,6 +150,8 @@ def _linkedin_settings(data) -> LinkedInSettings:
         raise ValueError("linkedin.search_delay_seconds: need 0 <= min <= max")
     if settings.cooldown_hours < 0:
         raise ValueError("linkedin.cooldown_hours must be >= 0")
+    if settings.posted_within_days < 0:
+        raise ValueError("linkedin.posted_within_days must be >= 0")
     return settings
 
 

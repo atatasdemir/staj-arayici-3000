@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS pagewatchers (
 );
 
 -- Small per-source key/value state that must survive between scrape runs
--- (e.g. LinkedIn's query rotation cursor and rate-limit cooldown).
+-- (e.g. LinkedIn's search history and rate-limit cooldown).
 CREATE TABLE IF NOT EXISTS source_state (
     source TEXT NOT NULL,
     key TEXT NOT NULL,

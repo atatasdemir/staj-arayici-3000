@@ -203,6 +203,7 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 | `keywords`           | Search keywords (JSON array or `;`‑separated)                  | 6 makine mühendisliği stajı etc. |
 | `cities`             | Target cities (JSON array or `;`‑separated)                  | 6 İstanbul, Kocaeli, Bursa, İzmir, Sakarya, Ankara |
 | `sources.*`          | Per‑source enable/disable (youthall, kariyernet, linkedin disabled by ToS) | see config.yaml |
+| `linkedin.*`         | LinkedIn pacing: searches per run, pause between them, hours off after a 429, posting age in days | `2`, `30`-`60` s, `12`, `14` |
 | `max_workers`        | Sources scraped in parallel; `1` = one after another (env: `INTERNHUNT_MAX_WORKERS`) | `4` |
 | `reminders`          | Reminder entries (not currently shown in the UI)                       | 1 reminder |
 
