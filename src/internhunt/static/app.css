@@ -479,6 +479,26 @@ button.button-compact {
   margin-top: 0;
 }
 
+/* Multiple choice: one tappable chip per source. */
+.filter-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.filter-sources label {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.filter-sources label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .filters-toggle {
   display: none;
 }
@@ -486,6 +506,9 @@ button.button-compact {
 @media (max-width: 899px) {
   .filters-toggle {
     display: block;
+  }
+  .filter-sources label {
+    padding-block: 0.5rem;
   }
   .filters-toggle[aria-expanded="false"] + .filters-more {
     display: none;
