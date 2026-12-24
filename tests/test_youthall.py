@@ -546,7 +546,7 @@ def test_expiry_is_skipped_only_for_an_all_empty_run(
     db.init()
     old = "2020-01-01T00:00:00+00:00"
     listing_id = db.insert_listing(
-        {"title": "Kaydedilmis ilan", "sources": ["youthall"], "status": "saved",
+        {"title": "Eski ilan", "sources": ["youthall"], "status": "new",
          "url": "https://www.youthall.com/tr/eski/", "first_seen": old, "last_seen": old}
     )
 
@@ -556,7 +556,7 @@ def test_expiry_is_skipped_only_for_an_all_empty_run(
     )
 
     assert run["status"] == "success"
-    assert db.get_listing(listing_id)["status"] == ("expired" if expired else "saved")
+    assert db.get_listing(listing_id)["status"] == ("expired" if expired else "new")
 
 
 def test_search_without_keywords_fails_fast():

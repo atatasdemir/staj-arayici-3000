@@ -187,3 +187,18 @@ def test_server_side_shuffling_does_not_create_listing(db):
     assert _watch(db, page(cards[::-1])) is None
     assert _watch(db, page(cards[1:] + cards[:1])) is None
     assert _watch(db, page(cards + ["<div>Aerodinamik staji</div>"])) is not None
+
+
+def test_unreadable_page_is_reported_and_other_pages_still_watched(db):
+    pages = {"https://a.example.com/": "<body><script>app()</script></body>", WATCH_URL: _page()}
+
+    class FakeHttp:
+        def get(self, url):
+            return type("Response", (), {"text": pages[url]})()
+
+    watchers = [{"name": "Empty", "url": "https://a.example.com/"}, {"name": "Ok", "url": WATCH_URL}]
+    adapter = PageWatcherAdapter(FakeHttp(), db=db, watchers=watchers)
+    adapter.search([], [])
+    pages[WATCH_URL] = _page(body="Staj basvurulari acildi")
+    assert [listing.company for listing in adapter.search([], [])] == ["Ok"]
+    assert adapter.problems and all("Empty" in problem for problem in adapter.problems)

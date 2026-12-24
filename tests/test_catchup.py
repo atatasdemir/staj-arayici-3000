@@ -102,6 +102,23 @@ def test_catchup_skipped_when_last_success_is_recent(cfg, db, spawned):
     assert len(db.list_scrape_runs()) == 1
 
 
+def test_catchup_counts_a_partial_run(cfg, db, spawned):
+    """One source that always fails must not cause a full scrape on every start."""
+    add_success(db, ago(hours=72))
+    db.insert_scrape_run("startup", "partial", ago(hours=5), ago(hours=5))
+    with TestClient(create_app(cfg)):
+        pass
+    assert spawned == []
+
+
+def test_catchup_ignores_a_run_where_nothing_worked(cfg, db, spawned):
+    add_success(db, ago(hours=72))
+    db.insert_scrape_run("startup", "failed", ago(hours=5), ago(hours=5))
+    with TestClient(create_app(cfg)):
+        pass
+    assert len(spawned) == 1
+
+
 def test_catchup_skipped_while_a_live_run_exists(cfg, db, spawned):
     add_success(db, ago(hours=30))
     run_id = add_running(db, LIVE_PID)

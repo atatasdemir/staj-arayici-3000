@@ -36,6 +36,7 @@ from internhunt.sources.base import (
     has_internship_signal,
 )
 from internhunt.sources.parsing import clean_text, extract_contacts, html_to_text, match_cities
+from internhunt.text import fold
 
 BASE_URL = "https://www.kariyer.net"
 SEARCH_URL = f"{BASE_URL}/is-ilanlari"
@@ -43,6 +44,14 @@ SEARCH_URL = f"{BASE_URL}/is-ilanlari"
 # Search query params (verified from fixture links: /is-ilanlari?kw=...&cp=1 and ?ct=...).
 SEARCH_KEYWORD_PARAM = "kw"
 SEARCH_CITY_PARAM = "ct"
+
+# {folded city: its `ct` ids}, read from the cityId/cityName attributes of the saved
+# result page (tests/fixtures/kariyernet_search.html). Needed because those attributes
+# only name cities that happen to have a card on the page. İstanbul is two cities here.
+CITY_IDS: dict[str, tuple[str, ...]] = {
+    "istanbul": ("34", "82"),  # Avrupa, Asya
+    "kocaeli": ("41",),
+}
 
 # ----------------------------------------------------------------- selectors
 
@@ -281,51 +290,17 @@ class KariyerNetAdapter(SourceAdapter):
             raise SourceError("no keywords configured (config: keywords)")
 
         cards: dict[str, Card] = {}
-        city_map: dict[str, str] | None = None
-        city_params: list[tuple[str, str]] = []
-
+        city_ids = self._resolve_cities(keywords[0], locations)
         for keyword in keywords:
-            params: list[tuple[str, str]] = [(SEARCH_KEYWORD_PARAM, keyword)]
-            if city_map is not None and city_params:
-                params.extend(city_params)
-
-            try:
-                response = self.http.get(SEARCH_URL, params=params)
-            except SourceError as exc:
-                raise SourceError(f"{keyword}: {exc}") from exc
-
-            html = response.text
-
-            if city_map is None:
-                city_map = parse_city_map(html)
-                if not city_map:
-                    self.log(
-                        "city filter panel could not be parsed; no city filter", "warning"
-                    )
-                else:
-                    ids, unmatched = match_cities(locations, city_map)
-                    if unmatched:
-                        self.log("no city id for: " + ", ".join(unmatched), "info")
-                    if ids:
-                        city_params = [(SEARCH_CITY_PARAM, city_id) for city_id in ids]
-                        self.log(
-                            f"city filter applied for {len(ids)} configured city(ies)",
-                            "info",
-                        )
-                        # First keyword was fetched before the map was known: redo it.
-                        try:
-                            html = self.http.get(
-                                SEARCH_URL,
-                                params=[(SEARCH_KEYWORD_PARAM, keyword)] + city_params,
-                            ).text
-                        except SourceError as exc:
-                            raise SourceError(f"{keyword} re-fetch: {exc}") from exc
-
-            found = parse_search_cards(html)
-            fresh = sum(1 for card in found if card.url not in cards)
-            for card in found:
-                cards.setdefault(card.url, card)
-            self.log(f"query {keyword!r}: {len(found)} card(s), {fresh} new", "info")
+            found_for_keyword = fresh = 0
+            # One request per city id: a single `ct` is the only form seen on the site.
+            for city_id in city_ids or [""]:
+                found = parse_search_cards(self._search_page(keyword, city_id))
+                found_for_keyword += len(found)
+                fresh += sum(1 for card in found if card.url not in cards)
+                for card in found:
+                    cards.setdefault(card.url, card)
+            self.log(f"query {keyword!r}: {found_for_keyword} card(s), {fresh} new", "info")
 
         if not cards:
             raise SourceError(
@@ -355,6 +330,36 @@ class KariyerNetAdapter(SourceAdapter):
             "info" if listings else "warning",
         )
         return listings
+
+    def _search_page(self, keyword: str, city_id: str = "") -> str:
+        params = [(SEARCH_KEYWORD_PARAM, keyword)]
+        if city_id:
+            params.append((SEARCH_CITY_PARAM, city_id))
+        try:
+            return self.http.get(SEARCH_URL, params=params).text
+        except SourceError as exc:
+            raise SourceError(f"{keyword}: {exc}") from exc
+
+    def _resolve_cities(self, keyword: str, locations: list[str]) -> list[str]:
+        """City ids for the configured cities; a city without one is reported.
+
+        Only cities missing from CITY_IDS cost a request: their id is looked up
+        on an unfiltered result page.
+        """
+        cities = [name for name in locations or [] if name and name.strip()]
+        ids = [city_id for name in cities for city_id in CITY_IDS.get(fold(name), ())]
+        unknown = [name for name in cities if fold(name) not in CITY_IDS]
+        if unknown:
+            found, unmatched = match_cities(unknown, parse_city_map(self._search_page(keyword)))
+            ids += found
+            if unmatched:
+                self.report_problem("no city id, so not searched: " + ", ".join(unmatched))
+        ids = list(dict.fromkeys(ids))
+        if ids:
+            self.log(f"city filter applied: {len(ids)} city id(s)", "info")
+        elif cities:
+            self.log("no configured city has an id; searching without a city filter", "warning")
+        return ids
 
     def _detail_listing(self, card: Card) -> Listing:
         try:

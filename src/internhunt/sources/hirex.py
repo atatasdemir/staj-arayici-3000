@@ -115,7 +115,7 @@ class HirexAdapter(SourceAdapter):
                 cards, company = parse_org(response.text, str(response.url))
             except SourceError as exc:
                 failures.append(f"{slug}: {exc}")
-                self.log(f"hirex/{slug}: {exc}", "warning")
+                self.report_problem(f"hirex/{slug}: {exc}")
                 continue
             interns = [
                 c for c in cards

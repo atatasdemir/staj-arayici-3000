@@ -196,7 +196,7 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 
 | Setting               | Description                                                  | Default |
 |----------------------|--------------------------------------------------------------|---------|
-| `catch_up_hours`     | On startup, auto‑trigger scrape if last success > N hours ago | `20`    |
+| `catch_up_hours`     | On startup, auto‑trigger scrape if the last run (complete or partial) finished > N hours ago | `20`    |
 | `INTERNHUNT_AUTH_PASSWORD` | Password for single‑user auth (environment variable only, not a `config.yaml` key) | none |
 | `host`               | Bind address (`127.0.0.1` = local only)                      | `127.0.0.1` |
 | `port`               | TCP port                                                     | `8000`  |

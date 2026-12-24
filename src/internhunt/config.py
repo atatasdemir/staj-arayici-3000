@@ -110,7 +110,8 @@ class LinkedInSettings:
     ``max_searches_per_run`` keyword/city searches, the longest-waiting ones
     first. After a block (429/403/999/authwall) LinkedIn is left alone for
     ``cooldown_hours``. ``posted_within_days`` limits searches to recent
-    postings (0 = any age).
+    postings (0 = any age). No run sees every posting, so listings are marked
+    expired after ``expire_unseen_days`` without being seen (0 = never).
     """
 
     max_searches_per_run: int = 2
@@ -118,6 +119,7 @@ class LinkedInSettings:
     search_delay_max: float = 60.0
     cooldown_hours: float = 12.0
     posted_within_days: int = 14
+    expire_unseen_days: int = 30
 
     def to_public_dict(self) -> dict:
         return {
@@ -125,6 +127,7 @@ class LinkedInSettings:
             "search_delay_seconds": {"min": self.search_delay_min, "max": self.search_delay_max},
             "cooldown_hours": self.cooldown_hours,
             "posted_within_days": self.posted_within_days,
+            "expire_unseen_days": self.expire_unseen_days,
         }
 
 
@@ -143,6 +146,7 @@ def _linkedin_settings(data) -> LinkedInSettings:
         search_delay_max=float(delay.get("max", default.search_delay_max)),
         cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
         posted_within_days=int(data.get("posted_within_days", default.posted_within_days)),
+        expire_unseen_days=int(data.get("expire_unseen_days", default.expire_unseen_days)),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("linkedin.max_searches_per_run must be >= 1")
@@ -152,6 +156,8 @@ def _linkedin_settings(data) -> LinkedInSettings:
         raise ValueError("linkedin.cooldown_hours must be >= 0")
     if settings.posted_within_days < 0:
         raise ValueError("linkedin.posted_within_days must be >= 0")
+    if settings.expire_unseen_days < 0:
+        raise ValueError("linkedin.expire_unseen_days must be >= 0")
     return settings
 
 

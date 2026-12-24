@@ -13,8 +13,8 @@ Guarantees (see AGENTS.md):
 - per-source isolation: one adapter's failure is recorded, never fatal;
 - upserts preserve `first_seen` and user fields (status/notes/starred);
 - listings that disappear from a *fully successful* source are marked
-  `expired`, never deleted; workflow states (applied/interview/rejected) are
-  protected, and a listing seen again is revived from expired to new.
+  `expired`, never deleted; only untouched (`new`, not starred) listings expire,
+  and a listing seen again is revived from expired to new.
 """
 
 from __future__ import annotations
@@ -28,17 +28,16 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from internhunt.config import Config, is_frozen, runtime_dir
 from internhunt.db import Database, insert_listing_row, make_dedupe_key, utcnow
 from internhunt.sources import SOURCE_LABELS, get_adapter_class
 from internhunt.sources.base import HttpClient, Listing
 
-# Statuses the user manages by hand; a vanished listing must not overwrite them.
-PROTECTED_STATUSES: tuple[str, ...] = ("applied", "interview", "rejected")
-# Auto-expirable states (everything except protected + already expired).
-EXPIRABLE_STATUSES: tuple[str, ...] = ("new", "saved", "ignored")
+# The only auto-expirable state. Every other one is a choice the user made, and an
+# expired listing that is seen again comes back as "new", which would undo it.
+EXPIRABLE_STATUS = "new"
 
 # A 'running' row with no recorded PID is considered dead after this long.
 STALE_RUN_MINUTES = 30
@@ -129,30 +128,37 @@ def expire_missing(
     seen_ids: set[int],
     successful_sources: set[str],
     run_started: str,
+    unseen_cutoffs: dict[str, str] | None = None,
 ) -> int:
     """Mark vanished listings expired (never delete).
 
     Only listings whose every source succeeded in this run can be judged
     missing: if one of their sources failed or was skipped, we simply do not
-    know whether they are still there.
+    know whether they are still there. A source that never reads its full list
+    (LinkedIn) is judged by time instead: `unseen_cutoffs` maps it to a
+    timestamp, and listings last seen before that count as missing there.
     """
-    if not successful_sources:
+    cutoffs = unseen_cutoffs or {}
+    if not successful_sources and not cutoffs:
         return 0
-    marks = ", ".join("?" * len(EXPIRABLE_STATUSES))
+
+    def missing_from(source: str, last_seen: str) -> bool:
+        return source in successful_sources or last_seen < cutoffs.get(source, "")
+
     with db.connection() as conn:
         # Lock first: a status the user sets meanwhile must not be overwritten.
         conn.execute("BEGIN IMMEDIATE")
         candidates = conn.execute(
-            "SELECT id, sources FROM listings "
-            f"WHERE kind = 'listing' AND last_seen < ? AND status IN ({marks})",
-            (run_started, *EXPIRABLE_STATUSES),
+            "SELECT id, sources, last_seen FROM listings "
+            "WHERE kind = 'listing' AND last_seen < ? AND status = ? AND starred = 0",
+            (run_started, EXPIRABLE_STATUS),
         ).fetchall()
         missing = [
             (row["id"],)
             for row in candidates
             if row["id"] not in seen_ids
             and (listing_sources := set(json.loads(row["sources"] or "[]")))
-            and listing_sources <= successful_sources
+            and all(missing_from(source, row["last_seen"]) for source in listing_sources)
         ]
         conn.executemany("UPDATE listings SET status = 'expired' WHERE id = ?", missing)
     return len(missing)
@@ -169,6 +175,7 @@ class _SourceOutcome:
     listings: list[Listing] = field(default_factory=list)
     error: str = ""
     skip_expiry: bool = False
+    problems: tuple[str, ...] = ()
 
 
 def _describe(exc: Exception) -> str:
@@ -215,7 +222,10 @@ def _fetch_source(
         )
         listings = adapter.search(cfg.keywords, cfg.cities)
         return _SourceOutcome(
-            source_id, listings, skip_expiry=getattr(adapter, "skip_expiry", False)
+            source_id,
+            listings,
+            skip_expiry=getattr(adapter, "skip_expiry", False),
+            problems=tuple(getattr(adapter, "problems", ())),
         )
     except Exception as exc:  # isolation: one bad source never kills the run
         return _SourceOutcome(source_id, error=_describe(exc))
@@ -395,6 +405,7 @@ class _ScrapeRun:
             source_id,
             status="success",
             listings_found=count,
+            error="; ".join(outcome.problems),
             finished_at=utcnow(),
         )
         self._log(f"{source_id}: {count} listing(s) stored", source=source_id)
@@ -415,7 +426,11 @@ class _ScrapeRun:
 
     def _finish(self) -> dict:
         expired = expire_missing(
-            self.db, self.seen_ids, self.successful - self.skip_expiry, self.started_at
+            self.db,
+            self.seen_ids,
+            self.successful - self.skip_expiry,
+            self.started_at,
+            self._unseen_cutoffs(),
         )
         if expired:
             self._log(f"{expired} listing(s) no longer found -> marked expired")
@@ -430,6 +445,14 @@ class _ScrapeRun:
         )
         self._print(f"finish: {status}")
         return self.db.get_scrape_run(self.run_id)  # type: ignore[return-value]
+
+    def _unseen_cutoffs(self) -> dict[str, str]:
+        """LinkedIn runs only ever see a slice of its postings, so age decides."""
+        days = self.cfg.linkedin.expire_unseen_days
+        if not days or "linkedin" not in self.successful:
+            return {}
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        return {"linkedin": cutoff.isoformat(timespec="seconds")}
 
     # -------------------------------------------------------------- reporting
 

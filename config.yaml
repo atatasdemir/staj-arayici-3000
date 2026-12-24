@@ -104,7 +104,8 @@ watchers:
 # waited longest go first, in shuffled order. After a 429/authwall LinkedIn is
 # left alone for `cooldown_hours` (other sources still run). Only postings from
 # the last `posted_within_days` are searched (0 = any age). This sends fewer
-# requests; it never works around a block.
+# requests; it never works around a block. A LinkedIn listing not seen again for
+# `expire_unseen_days` moves to "Kapananlar" (0 = never).
 linkedin:
   max_searches_per_run: 2
   search_delay_seconds:
@@ -112,6 +113,7 @@ linkedin:
     max: 60
   cooldown_hours: 12
   posted_within_days: 14
+  expire_unseen_days: 30
 
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:

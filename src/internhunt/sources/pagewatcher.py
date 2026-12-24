@@ -114,7 +114,7 @@ class PageWatcherAdapter(SourceAdapter):
                     results.append(listing)
             except SourceError as exc:
                 errors.append(f"{name}: {exc}")
-                self.log(f"watch {name} failed: {exc}", "warning")
+                self.report_problem(f"watch {name} failed: {exc}")
 
         if errors and len(errors) == len(self.watchers):
             raise SourceError(f"all {len(self.watchers)} watched URLs failed: {'; '.join(errors)}")
@@ -125,18 +125,11 @@ class PageWatcherAdapter(SourceAdapter):
 
     def watch_one(self, name: str, url: str, css_selector: str | None) -> Listing | None:
         """Watch a single URL and return a page_change listing if content changed."""
-        try:
-            html = self.http.get(url).text
-        except SourceError as exc:
-            self.log(f"watch {name} fetch failed: {exc}", "warning")
-            raise
-
-        html = _strip_non_content(html)
+        html = _strip_non_content(self.http.get(url).text)
 
         text = self._extract_text(html, css_selector)
         if not text.strip():
-            self.log(f"watch {name}: no extractable text", "warning")
-            return None
+            raise SourceError("no readable text on the page; changes cannot be detected")
 
         current_hash = _HASH_VERSION + _page_hash(text)
 

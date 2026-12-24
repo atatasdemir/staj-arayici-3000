@@ -212,6 +212,75 @@ def test_expire_never_deletes_and_skips_seen_rows(db: Database):
     assert db.count_listings() == 2  # nothing deleted
 
 
+@pytest.mark.parametrize(
+    "kept", [{"status": "saved"}, {"status": "ignored"}, {"starred": True}], ids=str
+)
+def test_expire_keeps_what_the_user_chose(db: Database, kept):
+    listing_id = _seed_listing(db, "kept", sources=["youthall"])
+    db.update_listing(listing_id, **kept)
+    before = db.get_listing(listing_id)
+
+    assert expire_missing(db, set(), {"youthall"}, utcnow()) == 0
+    assert db.get_listing(listing_id) == before
+
+
+def test_expire_judges_sources_with_a_cutoff_by_age(db: Database):
+    """LinkedIn never shows its full list, so only long unseen listings are gone."""
+    ids = {
+        name: _seed_listing(db, name, sources=sources)
+        for name, sources in {
+            "old": ["linkedin"],
+            "recent": ["linkedin"],
+            "old-elsewhere": ["linkedin", "youthall"],
+            "old-both": ["linkedin", "kariyernet"],
+        }.items()
+    }
+    db.update_listing(ids["recent"], last_seen="2026-12-10T00:00:00+00:00")
+
+    cutoffs = {"linkedin": "2026-12-01T00:00:00+00:00"}
+    assert expire_missing(db, set(), {"kariyernet"}, utcnow(), cutoffs) == 2
+    statuses = {name: db.get_listing(listing_id)["status"] for name, listing_id in ids.items()}
+    assert statuses == {
+        "old": "expired",
+        "recent": "new",
+        "old-elsewhere": "new",  # youthall was not read, so we do not know
+        "old-both": "expired",
+    }
+
+
+class StubLinkedIn(SourceAdapter):
+    id = "linkedin"
+    skip_expiry = True
+
+    def search(self, keywords, locations):
+        return []
+
+
+@pytest.mark.parametrize(("days", "status"), [(30, "expired"), (0, "new")])
+def test_run_scrape_expires_linkedin_listings_by_age(cfg, monkeypatch, days, status):
+    cfg = replace(cfg, linkedin=replace(cfg.linkedin, expire_unseen_days=days))
+    db = Database(cfg.db_path)
+    db.init()
+    listing_id = _seed_listing(db, "old", sources=["linkedin"])
+    _patch_adapters(monkeypatch, {"linkedin": StubLinkedIn})
+    run_scrape(cfg, sources=["linkedin"])
+    assert db.get_listing(listing_id)["status"] == status
+
+
+def test_run_scrape_shows_what_a_working_source_could_not_read(cfg, monkeypatch):
+    class HalfBlind(StubLinkedIn):
+        def search(self, keywords, locations):
+            self.report_problem("no city id for Kocaeli")
+            return []
+
+    _patch_adapters(monkeypatch, {"youthall": HalfBlind})
+    run = run_scrape(cfg, sources=["youthall"])
+    assert run["status"] == "success"
+    assert run["sources"][0]["status"] == "success"
+    assert run["sources"][0]["error"] == "no city id for Kocaeli"
+    assert any(log["level"] == "warning" for log in run["logs"])
+
+
 def test_expire_is_a_noop_without_successful_sources(db: Database):
     _seed_listing(db, "gone", sources=["youthall"])
     assert expire_missing(db, set(), set(), utcnow()) == 0
