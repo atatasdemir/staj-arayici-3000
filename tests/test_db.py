@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from starlette.datastructures import QueryParams
 
 from internhunt.db import Database, make_dedupe_key, parse_listing_filters, utcnow
 from internhunt.fake import seed_demo
@@ -159,7 +160,8 @@ def test_list_filters(db: Database):
 
     assert len(db.list_listings()) == 3
     assert len(db.list_listings(q="tasarım")) == 1
-    assert len(db.list_listings(source="youthall")) == 2
+    assert len(db.list_listings(source=["youthall"])) == 2
+    assert len(db.list_listings(source=["youthall", "kariyernet"])) == 3
     assert len(db.list_listings(city="Bursa")) == 1
     assert len(db.list_listings(status="new")) == 2
     assert len(db.list_listings(new_only=True)) == 2
@@ -175,18 +177,18 @@ def test_list_filters(db: Database):
 
 
 def test_parse_listing_filters():
-    parsed = parse_listing_filters({"q": " staj ", "status": "new", "starred": "true"})
+    parsed = parse_listing_filters(QueryParams({"q": " staj ", "status": "new", "starred": "true"}))
     assert parsed["q"] == "staj"
     assert parsed["status"] == "new"
     assert parsed["starred"] is True
     assert parsed["new_only"] is False
     assert parsed["sort"] == "first_seen"
 
-    empty = parse_listing_filters({})
+    empty = parse_listing_filters(QueryParams({}))
     assert empty["status"] is None
     assert empty["starred"] is None
-    assert parse_listing_filters({"starred": "false"})["starred"] is False
-    assert parse_listing_filters({"new_only": "on"})["new_only"] is True
+    assert parse_listing_filters(QueryParams({"starred": "false"}))["starred"] is False
+    assert parse_listing_filters(QueryParams({"new_only": "on"}))["new_only"] is True
 
 
 def test_scrape_status_and_log_tables(db: Database):
@@ -228,7 +230,7 @@ def test_seed_demo_populates_listings_and_history(db: Database):
     assert any(item["kind"] == "page_change" for item in db.list_listings())
     statuses = {item["status"] for item in db.list_listings()}
     assert {"new", "applied", "expired"} <= statuses
-    assert len(db.list_listings(source="youthall")) >= 1
+    assert len(db.list_listings(source=["youthall"])) >= 1
     runs = db.list_scrape_runs()
     assert len(runs) == 2
     assert db.last_successful_scrape() is not None

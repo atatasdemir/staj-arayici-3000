@@ -33,14 +33,6 @@
               {% endfor %}
             </select>
           </label>
-          <label>Kaynak
-            <select name="source">
-              <option value="">Tüm kaynaklar</option>
-              {% for sid, label in source_labels.items() %}
-              <option value="{{ sid }}" {% if filters.source == sid %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
-          </label>
           <label>Durum
             <select name="status">
               <option value="">Tüm durumlar</option>
@@ -49,6 +41,12 @@
               {% endfor %}
             </select>
           </label>
+          <fieldset class="filter-toggles filter-sources">
+            <legend>Kaynak (seçim yoksa tümü)</legend>
+            {% for sid, label in source_labels.items() %}
+            <label><input type="checkbox" name="source" value="{{ sid }}" {% if sid in filters.source %}checked{% endif %} /> {{ label }}</label>
+            {% endfor %}
+          </fieldset>
           <fieldset class="filter-toggles">
             <legend>Göster</legend>
             <label><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Sadece yeni</label>

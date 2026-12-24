@@ -16,7 +16,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Sequence
 
 from internhunt.text import fold
 
@@ -154,7 +154,8 @@ def make_dedupe_key(company: str, title: str, location: str) -> str:
 def parse_listing_filters(params) -> dict:
     """Map request params (query string or form) to list_listings() kwargs.
 
-    Accepts any mapping with .get() — Starlette QueryParams, FormData, dict.
+    Accepts Starlette QueryParams or FormData. `source` may be repeated; the
+    others are single values.
     `starred` is tri-state: absent -> None (no filter), "true" -> True, "false" -> False.
     """
 
@@ -171,7 +172,7 @@ def parse_listing_filters(params) -> dict:
     status = text("status")
     return {
         "q": text("q"),
-        "source": text("source"),
+        "source": [source for source in params.getlist("source") if source],
         "city": text("city"),
         "status": status or None,
         "new_only": bool(tri("new_only")),
@@ -369,7 +370,7 @@ class Database:
         self,
         *,
         q: str | None = None,
-        source: str | None = None,
+        source: Sequence[str] = (),
         city: str | None = None,
         status: str | None = None,
         new_only: bool = False,
@@ -386,9 +387,10 @@ class Database:
             clauses.append("(title LIKE ? OR company LIKE ? OR description LIKE ?)")
             params.extend([like, like, like])
         if source:
-            # sources holds a JSON array text like ["youthall","linkedin"].
-            clauses.append("sources LIKE ?")
-            params.append(f'%"{source}"%')
+            # Any of the given ids. sources holds a JSON array text like
+            # ["youthall","linkedin"].
+            clauses.append(f"({' OR '.join(['sources LIKE ?'] * len(source))})")
+            params.extend(f'%"{source_id}"%' for source_id in source)
         if city:
             clauses.append("location LIKE ?")
             params.append(f"%{city}%")

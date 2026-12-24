@@ -53,7 +53,10 @@ def _db(request: Request) -> Database:
 
 def listing_filters(
     q: Annotated[str | None, Query(description="title/company/description contains")] = None,
-    source: Annotated[str | None, Query(description="source id, e.g. youthall")] = None,
+    source: Annotated[
+        list[str] | None,
+        Query(description="source id, e.g. youthall; repeat it to match any of several"),
+    ] = None,
     city: Annotated[str | None, Query(description="substring of location")] = None,
     status: StatusLiteral | None = None,
     new_only: Annotated[bool, Query(description="only status=new")] = False,
@@ -70,7 +73,7 @@ def listing_filters(
     """Shared filter parsing for GET /api/listings and the CSV export."""
     return {
         "q": q,
-        "source": source,
+        "source": [source_id for source_id in source or [] if source_id],
         "city": city,
         "status": status,
         "new_only": new_only,

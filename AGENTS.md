@@ -244,6 +244,7 @@ Scrape status lives in `scrape_runs` / `scrape_sources` / `scrape_logs` (per-sou
 ### UI views (all implemented in M1)
 
 - Listings: filter sidebar (search, sort, city, source, status, "sadece yeni", starred, "alakasızları göster"; collapses behind a button below 900px) + results grouped into sections by `sections.py` (closing within 7 days, match, unsure, saved, applied, page changes, irrelevant, closed). Each listing is in exactly one section; sorting applies inside sections. The API and CSV export stay flat. The result count, active-filter summary and CSV link live in `_listing_list.html` so HTMX updates keep them correct.
+- The source filter is multiple choice (checkbox chips): `source` is repeated in the query string/form/API, matches any of them, and none means all. `filters["source"]` is always a list.
 - Sort dropdown sends one combined value (`sort=deadline:asc`), split by `_ui_filters()` in `app.py`; separate `sort`/`order` params still work.
 - Collapsible sections carry `data-keep-open="<key>"`: `base.html` restores what the user opened or closed after each HTMX swap (the scrape panel re-renders every 3 s).
 - Detail: header with key facts, apply/original/star/status actions; description beside notes, contact (copy buttons) and record info.

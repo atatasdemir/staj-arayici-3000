@@ -166,12 +166,32 @@ def test_api_listings_filters(client):
     assert by_source["total"] >= 1
     assert all("youthall" in item["sources"] for item in by_source["items"])
 
+    query = "/api/listings?show_irrelevant=true"
+    everything = client.get(query).json()["items"]
+    wanted = {"youthall", "linkedin"}
+    several = client.get(f"{query}&source=youthall&source=linkedin").json()["items"]
+    assert [i["id"] for i in several] == [i["id"] for i in everything if wanted & set(i["sources"])]
+    assert wanted <= {source for item in several for source in item["sources"]}
+    assert len(client.get(f"{query}&source=").json()["items"]) == len(everything)
+
     by_city = client.get("/api/listings", params={"city": "Ankara"}).json()
     assert by_city["total"] >= 1
     assert all("Ankara" in item["location"] for item in by_city["items"])
 
     new_only = client.get("/api/listings", params={"new_only": "true"}).json()
     assert all(item["status"] == "new" for item in new_only["items"])
+
+
+def test_listings_page_several_sources(client):
+    page = client.get("/listings?source=youthall&source=linkedin&source=").text
+    assert re.findall(r'name="source" value="(\w+)" checked', page) == ["youthall", "linkedin"]
+    assert "Filtre: Youthall, LinkedIn" in page
+    assert "source=youthall&amp;source=linkedin" in page  # CSV link keeps both
+
+    # Starring re-renders the list with the same sources.
+    form = {"source": ["youthall", "linkedin"]}
+    starred = client.post("/listings/1/star", data=form, headers={"HX-Request": "true"}).text
+    assert "Filtre: Youthall, LinkedIn" in starred
 
 
 def test_api_listing_detail_and_404(client):

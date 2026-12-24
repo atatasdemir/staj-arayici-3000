@@ -113,7 +113,7 @@ def _active_filters(filters: dict) -> list[str]:
     """Human-readable names of the filters narrowing the current list."""
     active = [
         f"“{filters['q']}”" if filters["q"] else "",
-        SOURCE_LABELS.get(filters["source"], filters["source"]),
+        *(SOURCE_LABELS.get(source, source) for source in filters["source"]),
         filters["city"],
         STATUS_LABELS.get(filters["status"], filters["status"]) if filters["status"] else "",
         "Sadece yeni" if filters["new_only"] else "",
@@ -135,7 +135,7 @@ def _list_context(db: Database, cfg: Config, filters: dict) -> dict:
         "filters": filters,
         "active_filters": _active_filters(filters),
         "sort_options": SORT_OPTIONS,
-        "filter_qs": urlencode({k: v for k, v in filters.items() if v}),
+        "filter_qs": urlencode({k: v for k, v in filters.items() if v}, doseq=True),
     }
 
 
