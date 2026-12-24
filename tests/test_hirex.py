@@ -72,6 +72,8 @@ def test_parse_org_empty_state():
 def test_parse_org_without_heading_raises():
     with pytest.raises(SourceError):
         parse_org("<html><title>Not found</title><body></body></html>", org_url(SLUG))
+    with pytest.raises(SourceError):  # the tab title alone proves nothing
+        parse_org("<html><title>Açık İlanlar</title><body>Hata</body></html>", org_url(SLUG))
 
 
 def test_parse_detail():

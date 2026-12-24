@@ -96,6 +96,8 @@ watchers:
   # The ones below have no job list (application windows only).
   - name: ASELSAN
     url: https://www.aselsan.com/tr/ayetenekyazstaji
+    # The page is empty without JavaScript; this is where it loads its text from.
+    json_url: https://webapi.aselsan.com/career/sections?menuSlug=ayetenekyazstaji&locale=tr
   - name: FNSS
     url: https://www.fnss.com.tr/tr/kariyer/isbirliklerimiz
 

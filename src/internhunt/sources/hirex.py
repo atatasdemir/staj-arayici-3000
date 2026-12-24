@@ -14,9 +14,9 @@ Site facts (verified live in a browser, Dec 2026):
   (``REMOTE``/``HYBRID``/``ON_SITE``); title link ``a[href^="/o/<org>/"] span``.
   Grouped in ``div.department-section``. All filtering is client-side
   JavaScript, so the adapter reads all cards and filters itself.
-- No cards is a valid state: the page still carries the "Açık İlanlar" heading
-  (and a "Bu filtrelerle eşleşen iş ilanı bulunamadı" box). A page without the
-  heading is treated as broken.
+- No cards is a valid state: the page still carries its "Açık İlanlar" page
+  title, which is a plain ``div`` (checked in the served HTML, 24 Dec 2026). A
+  page without that text in its body is treated as broken.
 - A closed posting's URL redirects to the org page (seen for the 2026 Summer
   Stars link), so old links simply disappear from the list.
 - Detail pages have no JSON-LD: ``h1`` title, ``div.job-description`` text.
@@ -26,6 +26,7 @@ Site facts (verified live in a browser, Dec 2026):
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
@@ -56,7 +57,8 @@ def _company_from_title(soup: BeautifulSoup) -> str:
 def parse_org(html: str, page_url: str) -> tuple[list[dict], str]:
     """(cards, company name). Raises SourceError when the page is not an org list."""
     soup = BeautifulSoup(html, "html.parser")
-    if not any("Açık İlanlar" in node_text(h) for h in soup.find_all(["h1", "h2", "h3"])):
+    # Any element: the site's own markup for this title is a div, not a heading.
+    if soup.body is None or soup.body.find(string=re.compile(r"^\s*Açık İlanlar\s*$")) is None:
         raise SourceError(f"hirex: no 'Açık İlanlar' list on {page_url} - page structure changed")
     company = _company_from_title(soup)
     cards: list[dict] = []
