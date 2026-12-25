@@ -1,0 +1,111 @@
+# Builds internhunt.exe on Windows and checks that it starts.
+# On main it also publishes the .exe as a GitHub release, if the version in
+# pyproject.toml has no release yet.
+name: Windows exe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "tests/**"
+      - "internhunt.spec"
+      - "config.example.yaml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/windows-exe.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "tests/**"
+      - "internhunt.spec"
+      - "config.example.yaml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/windows-exe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Read the version
+        id: version
+        run: |
+          $version = uv version --short
+          if ($LASTEXITCODE -ne 0) { throw "could not read the version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Run tests
+        run: uv run --locked pytest
+
+      - name: Build
+        run: .\scripts\build_exe.ps1
+
+      - name: Check that every source adapter is bundled
+        run: |
+          $contents = uv run --group build pyi-archive_viewer --list --recursive --brief dist\internhunt.exe | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "could not list the exe's contents" }
+          foreach ($file in Get-ChildItem src\internhunt\sources\*.py -Exclude __init__.py) {
+            $module = "internhunt.sources.$($file.BaseName)"
+            if (-not $contents.Contains($module)) { throw "$module is missing from the exe" }
+          }
+
+      - name: Start it in an empty folder
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP "smoke"
+          New-Item -ItemType Directory $folder | Out-Null
+          Copy-Item dist\internhunt.exe $folder
+          $app = Start-Process "$folder\internhunt.exe" "serve --port 8123" -WorkingDirectory $folder -PassThru
+          try {
+            $base = "http://127.0.0.1:8123"
+            Invoke-RestMethod "$base/api/health" -MaximumRetryCount 30 -RetryIntervalSec 2
+            foreach ($path in "/", "/scrape", "/settings", "/static/app.css") {
+              $response = Invoke-WebRequest "$base$path"
+              Write-Host "$path -> $($response.StatusCode)"
+            }
+            foreach ($file in "config.yaml", "data\internhunt.db") {
+              if (-not (Test-Path "$folder\$file")) { throw "$file was not created" }
+            }
+          } finally {
+            taskkill /PID $app.Id /T /F
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: internhunt-exe
+          path: dist/internhunt.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: internhunt-exe
+      - name: Publish the release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is already released. Raise the version in pyproject.toml to publish a new one."
+          else
+            gh release create "$TAG" internhunt.exe --target "$GITHUB_SHA" --generate-notes --title "InternHunt $TAG"
+          fi
