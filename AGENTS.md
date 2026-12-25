@@ -75,7 +75,7 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 │   ├── text.py              # fold()/strip_diacritics(): Turkish-aware text matching, used everywhere
 │   ├── relevance.py         # read-time relevance score + hiding of off-topic listings
 │   ├── sources/             # base (interface+HttpClient), parsing (shared HTML/JSON-LD/date/city helpers), one module per adapter, registry
-│   ├── sections.py          # groups listings into the sections of the listings page
+│   ├── sections.py          # groups listings into the sections of the listings page, and folds a company with many listings into one entry
 │   ├── templates/           # base, listings, _listing_list, detail, _detail, scrape, _scrape_panel, _source_chips, settings
 │   └── static/              # pico.min.css, htmx.min.js (vendored), app.css
 ├── tests/                   # conftest + test_config, test_db, test_app, test_youthall, test_scrape (84 tests)
