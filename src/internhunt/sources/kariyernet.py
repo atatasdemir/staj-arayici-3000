@@ -19,22 +19,29 @@ Site facts (verified live during milestone 3; fixtures in tests/fixtures/):
 - Detail pages: data-test="job-container" (closingDate, lastPublishDate),
   data-test="job-title", data-test="company-name", data-test="company-location",
   data-test="qualifications-and-job-description", data-test="apply-button".
+- Pacing (config ``kariyernet:``, see pacing.py): on 25 Dec 2026 the site began to
+  answer the first search with 403 after ten good runs. A run now sends at most
+  ``max_searches_per_run`` searches, skips the detail page of postings already
+  stored with a description, and stops for ``cooldown_hours`` after a 403/429.
 - Contacts: not exposed in the job text — extraction runs only over the
   description text and honestly returns empty when nothing is found.
 """
 
 from __future__ import annotations
 
+import random
 import re
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
 from internhunt.sources.base import (
+    HttpStatusError,
     Listing,
     SourceAdapter,
     SourceError,
     has_internship_signal,
 )
+from internhunt.sources.pacing import SearchPacer, local_time, utc_now
 from internhunt.sources.parsing import clean_text, extract_contacts, html_to_text, match_cities
 from internhunt.text import fold
 
@@ -44,6 +51,9 @@ SEARCH_URL = f"{BASE_URL}/is-ilanlari"
 # Search query params (verified from fixture links: /is-ilanlari?kw=...&cp=1 and ?ct=...).
 SEARCH_KEYWORD_PARAM = "kw"
 SEARCH_CITY_PARAM = "ct"
+
+# The site refusing this client. Never retried and never worked around.
+BLOCK_STATUSES = frozenset({403, 429})
 
 # {folded city: its `ct` ids}, read from the cityId/cityName attributes of the saved
 # result page (tests/fixtures/kariyernet_search.html). Needed because those attributes
@@ -284,30 +294,41 @@ def _merge(card: Card, detail: DetailData) -> Listing:
 class KariyerNetAdapter(SourceAdapter):
     id = "kariyernet"
 
+    def __init__(
+        self, http, log=None, db=None, settings=None, now=utc_now, shuffle=random.shuffle
+    ) -> None:
+        super().__init__(http, log=log)
+        # Both optional: without them every search is sent each run (tests).
+        self.db = db
+        self.pacer = SearchPacer(
+            self.id,
+            db if settings is not None else None,
+            max_searches=settings.max_searches_per_run if settings is not None else 0,
+            cooldown_hours=settings.cooldown_hours if settings is not None else 0,
+            now=now,
+            shuffle=shuffle,
+        )
+        self._details_blocked = False
+
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         """Return listings matching the configured keywords and locations."""
         if not keywords:
             raise SourceError("no keywords configured (config: keywords)")
 
-        cards: dict[str, Card] = {}
-        city_ids = self._resolve_cities(keywords[0], locations)
-        for keyword in keywords:
-            found_for_keyword = fresh = 0
-            # One request per city id: a single `ct` is the only form seen on the site.
-            for city_id in city_ids or [""]:
-                found = parse_search_cards(self._search_page(keyword, city_id))
-                found_for_keyword += len(found)
-                fresh += sum(1 for card in found if card.url not in cards)
-                for card in found:
-                    cards.setdefault(card.url, card)
-            self.log(f"query {keyword!r}: {found_for_keyword} card(s), {fresh} new", "info")
-
-        if not cards:
-            raise SourceError(
-                "0 results for every keyword - page structure changed, "
-                "site blocked us, or keywords/cities are too narrow"
+        self.pacer.start_run()
+        self._details_blocked = False
+        self.skip_expiry = False
+        until = self.pacer.blocked_until()
+        if until is not None:
+            # Asking again while refused can only prolong it.
+            self.skip_expiry = True
+            self.report_problem(
+                f"Kariyer.net refused an earlier run; not contacting it until {local_time(until)}. "
+                "Stored listings are kept."
             )
+            return []
 
+        cards = self._search_cards(keywords, locations)
         listings: list[Listing] = []
         dropped = 0
         for card in cards.values():
@@ -331,12 +352,84 @@ class KariyerNetAdapter(SourceAdapter):
         )
         return listings
 
+    def _search_cards(self, keywords: list[str], locations: list[str]) -> dict[str, Card]:
+        """Send this run's share of the searches; cards keyed by URL.
+
+        A refusal (403/429) ends the run's requests and starts the cooldown.
+        Cards found before it are kept; without any, SourceError is raised.
+        """
+        cards: dict[str, Card] = {}
+        try:
+            city_ids = self._resolve_cities(keywords[0], locations)
+        except SourceError as exc:
+            self._note_block(exc)
+            raise
+        # One request per city id: a single `ct` is the only form seen on the site.
+        all_pairs = [(keyword, city_id) for keyword in keywords for city_id in city_ids or [""]]
+        pairs = self.pacer.pick(all_pairs)
+        narrowed = len(pairs) < len(all_pairs)
+        if narrowed:
+            self.skip_expiry = True  # postings only the other searches find may be open
+            self.log(
+                f"kariyernet: sending {len(pairs)} of {len(all_pairs)} searches this run "
+                "(kariyernet.max_searches_per_run), the longest-waiting ones first",
+                "info",
+            )
+        saw_empty_state = False
+        try:
+            for keyword, city_id in pairs:
+                try:
+                    html = self._search_page(keyword, city_id)
+                except SourceError as exc:
+                    self.pacer.failed((keyword, city_id))
+                    blocked = self._note_block(exc)
+                    if not (blocked and cards):
+                        raise
+                    self.skip_expiry = True
+                    self.report_problem(f"stopped after a refusal, earlier results kept: {exc}")
+                    break
+                self.pacer.completed((keyword, city_id))
+                saw_empty_state = saw_empty_state or bool(_EMPTY_STATE_RE.search(html))
+                found = parse_search_cards(html)
+                fresh = sum(1 for card in found if card.url not in cards)
+                for card in found:
+                    cards.setdefault(card.url, card)
+                self.log(
+                    f"query {keyword!r} city {city_id or 'any'}: {len(found)} card(s), {fresh} new",
+                    "info",
+                )
+        finally:
+            self.pacer.save(all_pairs)
+
+        if not cards and not (narrowed and saw_empty_state):
+            raise SourceError(
+                "0 results for every keyword - page structure changed, "
+                "site blocked us, or keywords/cities are too narrow"
+            )
+        return cards
+
+    def _note_block(self, exc: SourceError) -> bool:
+        """Whether the site refused us; if so, no more requests until the cooldown ends."""
+        if not (isinstance(exc, HttpStatusError) and exc.status_code in BLOCK_STATUSES):
+            return False
+        self._details_blocked = True
+        until = self.pacer.start_cooldown()
+        if until is not None:
+            self.log(
+                f"kariyernet: refused (HTTP {exc.status_code}) - not contacting the site again "
+                f"until {local_time(until)} ({self.pacer.cooldown_hours:g} h cooldown)",
+                "warning",
+            )
+        return True
+
     def _search_page(self, keyword: str, city_id: str = "") -> str:
         params = [(SEARCH_KEYWORD_PARAM, keyword)]
         if city_id:
             params.append((SEARCH_CITY_PARAM, city_id))
         try:
-            return self.http.get(SEARCH_URL, params=params).text
+            return self.http.get(SEARCH_URL, params=params, no_retry=BLOCK_STATUSES).text
+        except HttpStatusError as exc:
+            raise HttpStatusError(f"{keyword}: {exc}", exc.status_code) from exc
         except SourceError as exc:
             raise SourceError(f"{keyword}: {exc}") from exc
 
@@ -362,9 +455,14 @@ class KariyerNetAdapter(SourceAdapter):
         return ids
 
     def _detail_listing(self, card: Card) -> Listing:
+        if self._details_blocked:
+            return _listing_from_card(card)
+        if self.db is not None and self.db.has_description_for_url(card.url):
+            return _listing_from_card(card)  # the upsert keeps the stored details
         try:
-            response = self.http.get(card.url)
+            response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:
+            self._note_block(exc)
             self.log(
                 f"detail fetch failed, storing card data only: {card.url} ({exc})",
                 "warning",

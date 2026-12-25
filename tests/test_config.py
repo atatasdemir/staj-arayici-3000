@@ -140,6 +140,20 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
         load_config(path)
 
 
+def test_kariyernet_pacing_defaults_match_shipped_configs(tmp_path: Path):
+    from internhunt.config import KariyerNetSettings, project_root
+
+    expected = {"max_searches_per_run": 6, "cooldown_hours": 20.0, "expire_unseen_days": 30}
+    assert KariyerNetSettings().to_public_dict() == expected
+    for name in ("config.yaml", "config.example.yaml"):
+        assert load_config(project_root() / name).kariyernet == KariyerNetSettings()
+
+    path = tmp_path / "config.yaml"
+    path.write_text("kariyernet:\n  max_searches_per_run: 0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="max_searches_per_run"):
+        load_config(path)
+
+
 def test_max_workers_default_yaml_and_env(tmp_path: Path, monkeypatch):
     assert default_config().max_workers == 4
     path = tmp_path / "config.yaml"

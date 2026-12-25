@@ -127,6 +127,7 @@ class ConfigOut(BaseModel):
     watchers: list[dict]
     seed_demo_data: bool
     relevance: dict = Field(default_factory=dict, description="Relevance filter: enabled, threshold")
+    kariyernet: dict = Field(default_factory=dict, description="Kariyer.net pacing: searches per run, cooldown, expiry")
     linkedin: dict = Field(default_factory=dict, description="LinkedIn pacing: searches per run, delays, cooldown, posting age")
     config_path: str | None = None
 

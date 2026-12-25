@@ -256,14 +256,31 @@ class StubLinkedIn(SourceAdapter):
         return []
 
 
-@pytest.mark.parametrize(("days", "status"), [(30, "expired"), (0, "new")])
-def test_run_scrape_expires_linkedin_listings_by_age(cfg, monkeypatch, days, status):
-    cfg = replace(cfg, linkedin=replace(cfg.linkedin, expire_unseen_days=days))
+@pytest.mark.parametrize("source_id", ["linkedin", "kariyernet"])
+@pytest.mark.parametrize(
+    ("days", "finds_something", "status"),
+    [(30, True, "expired"), (0, True, "new"), (30, False, "new")],
+)
+def test_run_scrape_expires_paced_sources_by_age(
+    cfg, monkeypatch, source_id, days, finds_something, status
+):
+    """A run that found nothing (e.g. sat out a cooldown) closes nothing."""
+
+    class Paced(SourceAdapter):
+        id = source_id
+        skip_expiry = True
+
+        def search(self, keywords, locations):
+            other = Listing(title="Other intern", company="X", url="https://example.com/other")
+            return [other] if finds_something else []
+
+    settings = replace(getattr(cfg, source_id), expire_unseen_days=days)
+    cfg = replace(cfg, **{source_id: settings})
     db = Database(cfg.db_path)
     db.init()
-    listing_id = _seed_listing(db, "old", sources=["linkedin"])
-    _patch_adapters(monkeypatch, {"linkedin": StubLinkedIn})
-    run_scrape(cfg, sources=["linkedin"])
+    listing_id = _seed_listing(db, "old", sources=[source_id])
+    _patch_adapters(monkeypatch, {source_id: Paced})
+    run_scrape(cfg, sources=[source_id])
     assert db.get_listing(listing_id)["status"] == status
 
 

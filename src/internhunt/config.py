@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import yaml
@@ -162,6 +162,44 @@ def _linkedin_settings(data) -> LinkedInSettings:
 
 
 @dataclass(frozen=True)
+class KariyerNetSettings:
+    """Pacing for the Kariyer.net adapter (config.yaml ``kariyernet:``).
+
+    A run sends at most ``max_searches_per_run`` keyword/city searches, the
+    longest-waiting ones first. After a refusal (403/429) the site is left alone
+    for ``cooldown_hours``. Listings expire after ``expire_unseen_days`` without
+    being seen (0 = never).
+    """
+
+    max_searches_per_run: int = 6
+    cooldown_hours: float = 20.0
+    expire_unseen_days: int = 30
+
+    def to_public_dict(self) -> dict:
+        return asdict(self)
+
+
+def _kariyernet_settings(data) -> KariyerNetSettings:
+    if data is None:
+        return KariyerNetSettings()
+    if not isinstance(data, dict):
+        raise ValueError("config.yaml: kariyernet must be a mapping")
+    default = KariyerNetSettings()
+    settings = KariyerNetSettings(
+        max_searches_per_run=int(data.get("max_searches_per_run", default.max_searches_per_run)),
+        cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
+        expire_unseen_days=int(data.get("expire_unseen_days", default.expire_unseen_days)),
+    )
+    if settings.max_searches_per_run < 1:
+        raise ValueError("kariyernet.max_searches_per_run must be >= 1")
+    if settings.cooldown_hours < 0:
+        raise ValueError("kariyernet.cooldown_hours must be >= 0")
+    if settings.expire_unseen_days < 0:
+        raise ValueError("kariyernet.expire_unseen_days must be >= 0")
+    return settings
+
+
+@dataclass(frozen=True)
 class Config:
     keywords: list[str]
     cities: list[str]
@@ -184,6 +222,7 @@ class Config:
     hirex_orgs: list[str] = field(default_factory=lambda: ["mercedes-benz-turk"])
     hrpeak_sites: list[str] = field(default_factory=lambda: ["https://kariyer.roketsan.com.tr"])
     linkedin: LinkedInSettings = field(default_factory=LinkedInSettings)
+    kariyernet: KariyerNetSettings = field(default_factory=KariyerNetSettings)
 
     def to_public_dict(self) -> dict:
         """JSON-safe view for the API/UI: reveals only whether a password is set."""
@@ -210,6 +249,7 @@ class Config:
                 "threshold": self.relevance.threshold,
             },
             "linkedin": self.linkedin.to_public_dict(),
+            "kariyernet": self.kariyernet.to_public_dict(),
             "config_path": str(self.config_path) if self.config_path else None,
         }
 
@@ -355,6 +395,7 @@ def _yaml_settings(data: dict, default: Config) -> dict:
         "seed_demo_data": bool(data.get("seed_demo_data", default.seed_demo_data)),
         "relevance": RelevanceRules.from_config(data.get("relevance")),
         "linkedin": _linkedin_settings(data.get("linkedin")),
+        "kariyernet": _kariyernet_settings(data.get("kariyernet")),
     }
 
 
