@@ -186,7 +186,7 @@ A live DB had 69 open listings, ~48 of them off-topic (marketing, software, fina
 - **Three different directories when frozen**: shipped read-only files are under `sys._MEIPASS/internhunt` (`assets_dir()`), `config.yaml` and `data/` live beside the .exe (`runtime_dir()`), and the CWD can be anything. Never open a shipped file via `__file__` or a relative path. Unfrozen, `runtime_dir()` is the CWD if it has a `config.yaml`, else the project root.
 - **Adapters are imported by name**, so PyInstaller's import scan misses them; `internhunt.spec` adds every `sources/*.py` as a hidden import. Any other string-based import needs the same treatment, and it only fails in the built .exe.
 - **The scrape child is `[exe, "scrape", ...]` with `PYINSTALLER_RESET_ENVIRONMENT=1`**: there is no `-m`, and without the reset a onefile child runs out of the server's unpacked temp folder, which is deleted when the server exits, even mid-scrape.
-- **Releases**: `.github/workflows/windows-exe.yml` tests, builds and smoke-tests the .exe on a Windows runner for every PR that touches the app; pushing a `v*` tag also publishes it as a GitHub release.
+- **Releases**: `.github/workflows/windows-exe.yml` tests, builds and smoke-tests the .exe on a Windows runner for every PR that touches the app. On `main` it also publishes a GitHub release when the version in `pyproject.toml` has none yet (`uv version --bump minor` to raise it).
 - **`config.example.yaml` is what a fresh .exe starts with**: its `sources` must equal `DEFAULT_SOURCES` (tested). Never bundle the working `config.yaml`, which may have ToS-restricted sources enabled.
 
 ## Password gate gotchas (verified Dec 2026)
