@@ -7,6 +7,7 @@ breakage is caught offline.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import httpx
@@ -14,6 +15,7 @@ import pytest
 
 from internhunt.sources.base import HttpClient, SourceError, has_internship_signal
 from internhunt.sources.kariyernet import (
+    CITY_IDS,
     KariyerNetAdapter,
     extract_contacts,
     html_to_text,
@@ -146,13 +148,9 @@ def test_search_composes_url_merges_details_and_applies_city_filter():
     adapter, logs = _make_adapter(handler)
     listings = adapter.search(["staj"], ["İstanbul"])
 
-    # 1st search: keyword only (city map not known yet); 2nd: redone with
-    # ct parsed from the page/card attrs; then one detail fetch per unique card.
-    assert len(search_requests) == 2
-    first_params = search_requests[0].url.params
-    assert first_params["kw"] == "staj"
-    # kariyer.net uses 'kw' (keyword) and 'ct' (city id) query params.
-    assert search_requests[1].url.params.get_list("ct") == ["34"]
+    # One search per city id ('kw' = keyword, 'ct' = city id): İstanbul has two.
+    assert [request.url.params["kw"] for request in search_requests] == ["staj", "staj"]
+    assert [request.url.params.get_list("ct") for request in search_requests] == [["34"], ["82"]]
     # Only the internship cards among the fixture's 53 survive the filter.
     expected = _fixture_internship_urls()
     assert 0 < len(expected) < 53
@@ -167,6 +165,37 @@ def test_search_composes_url_merges_details_and_applies_city_filter():
     assert top.apply_url == ""  # no apply link in this fixture
     assert top.contact_email == ""  # nothing written in description, nothing invented
     assert any("city filter applied" in message for message in logs)
+
+
+def test_known_city_ids_match_the_saved_page():
+    pairs = set(re.findall(r'cityId="(\d+)" cityName="([^"]*)"', load(SEARCH_HTML)))
+    assert {("34", "İstanbul(Avr.)"), ("82", "İstanbul(Asya)"), ("41", "Kocaeli")} <= pairs
+    assert CITY_IDS == {"istanbul": ("34", "82"), "kocaeli": ("41",)}
+
+
+def _searched_cities(locations: list[str]) -> tuple[list[str | None], KariyerNetAdapter]:
+    searched: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/is-ilanlari":
+            searched.append(request.url.params.get("ct"))
+        return httpx.Response(200, text=load(SEARCH_HTML), request=request)
+
+    adapter, _logs = _make_adapter(handler)
+    adapter.search(["staj"], locations)
+    return searched, adapter
+
+
+def test_kocaeli_is_searched_without_a_lookup_request():
+    searched, adapter = _searched_cities(["İstanbul", "Kocaeli"])
+    assert searched == ["34", "82", "41"]
+    assert adapter.problems == ()
+
+
+def test_other_cities_are_looked_up_and_unknown_ones_reported():
+    searched, adapter = _searched_cities(["Kocaeli", "Bursa", "Atlantis"])
+    assert searched == [None, "41", "16"]
+    assert adapter.problems == ("no city id, so not searched: Atlantis",)
 
 
 def test_search_without_cities_skips_the_refetch():

@@ -129,6 +129,7 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
         "search_delay_seconds": {"min": 30.0, "max": 60.0},
         "cooldown_hours": 12.0,
         "posted_within_days": 14,
+        "expire_unseen_days": 30,
     }
     for name in ("config.yaml", "config.example.yaml"):
         assert load_config(project_root() / name).linkedin == LinkedInSettings()

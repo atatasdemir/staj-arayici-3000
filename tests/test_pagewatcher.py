@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import tempfile
 import os
+from pathlib import Path
 
 import pytest
 
 from internhunt.db import Database
+from internhunt.sources.base import SourceError
 from internhunt.sources.pagewatcher import PageWatcherAdapter, _page_hash, _clean_text, _norm
 
 
@@ -187,3 +189,61 @@ def test_server_side_shuffling_does_not_create_listing(db):
     assert _watch(db, page(cards[::-1])) is None
     assert _watch(db, page(cards[1:] + cards[:1])) is None
     assert _watch(db, page(cards + ["<div>Aerodinamik staji</div>"])) is not None
+
+
+def test_unreadable_page_is_reported_and_other_pages_still_watched(db):
+    pages = {"https://a.example.com/": "<body><script>app()</script></body>", WATCH_URL: _page()}
+
+    class FakeHttp:
+        def get(self, url):
+            return type("Response", (), {"text": pages[url]})()
+
+    watchers = [{"name": "Empty", "url": "https://a.example.com/"}, {"name": "Ok", "url": WATCH_URL}]
+    adapter = PageWatcherAdapter(FakeHttp(), db=db, watchers=watchers)
+    adapter.search([], [])
+    pages[WATCH_URL] = _page(body="Staj basvurulari acildi")
+    assert [listing.company for listing in adapter.search([], [])] == ["Ok"]
+    assert adapter.problems and all("Empty" in problem for problem in adapter.problems)
+
+
+# ------------------------------------------------------------- JSON-backed pages
+
+# The real ASELSAN answer (24 Dec 2026), trimmed to its Turkish and English texts.
+ASELSAN_JSON = (Path(__file__).parent / "fixtures" / "aselsan_sections.json").read_text(encoding="utf-8")
+JSON_URL = "https://api.example.com/sections"
+
+
+def _watch_json(db, body):
+    requested = []
+
+    class FakeHttp:
+        def get(self, url):
+            requested.append(url)
+            return type("Response", (), {"text": body})()
+
+    listing = PageWatcherAdapter(FakeHttp(), db=db).watch_one("ASELSAN", WATCH_URL, None, JSON_URL)
+    assert requested == [JSON_URL]
+    return listing
+
+
+def test_json_page_reports_new_application_dates(db):
+    assert _watch_json(db, ASELSAN_JSON) is None
+    _, text = db.get_pagewatcher_state(WATCH_URL)
+    assert "31 Mart 2026" in text
+    assert "What Is It?" not in text  # English translation
+
+    listing = _watch_json(db, ASELSAN_JSON.replace("31 Mart 2026", "30 Mart 2027"))
+    assert listing.url == WATCH_URL
+    assert "30 Mart 2027" in listing.description
+    assert len(listing.description) < 500  # the changed line, not the whole page
+
+
+def test_json_page_ignores_other_languages(db):
+    assert _watch_json(db, ASELSAN_JSON) is None
+    assert _watch_json(db, ASELSAN_JSON.replace("What Is It?", "What is this?")) is None
+
+
+@pytest.mark.parametrize("body", ["<html>Request Rejected</html>", "[]"])
+def test_unusable_json_is_an_error(db, body):
+    with pytest.raises(SourceError):
+        _watch_json(db, body)

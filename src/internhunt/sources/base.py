@@ -207,6 +207,9 @@ class SourceAdapter(ABC):
     # An adapter sets this to True during search() when its result cannot be
     # used as evidence that previously seen listings are gone (no expiry).
     skip_expiry: bool = False
+    # What part of the source could not be read although search() returned;
+    # shown next to the source's status. Fill it with report_problem().
+    problems: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -216,6 +219,11 @@ class SourceAdapter(ABC):
         self.http = http
         # log(message, level="info") writes to scrape_logs for this source.
         self.log = log if log is not None else (lambda message, level="info": None)
+
+    def report_problem(self, message: str) -> None:
+        """Log a warning and show it beside the source's (successful) status."""
+        self.log(message, "warning")
+        self.problems = (*self.problems, message)
 
     @abstractmethod
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:

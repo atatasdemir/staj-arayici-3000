@@ -1,13 +1,13 @@
 """Generic career-page watcher.
 
-Reads a configurable list of ``{name, url, optional css_selector}`` entries
+Reads a configurable list of ``{name, url, optional css_selector or json_url}`` entries
 from ``config.yaml``. On each scrape run it fetches every page, extracts
 target text, hashes it, and records a ``page_change`` listing when the
 hash differs from the last stored value.
 
-- Uses ``HttpClient`` first; if a page is JavaScript-rendered the
-  scraper CLI (separate process) may invoke Playwright — never in the
-  web server process.
+- A page whose text is loaded by JavaScript has nothing to read in its HTML. If
+  the site serves that text as JSON, ``json_url`` names it: it is read instead,
+  while the listing still links to ``url``.
 - Per-URL errors are isolated: one failing company never aborts the rest.
 - ``first_seen`` drives "new since last run"; statuses ``applied/interview/rejected``
   are protected; ``kind='page_change'`` exempt from expiry rules.
@@ -18,6 +18,7 @@ hash differs from the last stored value.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from html import unescape
@@ -68,6 +69,34 @@ def _page_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def _json_html(raw: str, locale: str = "tr") -> str:
+    """The ``title`` and ``html`` texts of a CMS JSON answer, as one HTML string.
+
+    Objects carrying another ``locale`` are left out: a changed Arabic
+    translation says nothing about the internship.
+    """
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise SourceError("json_url did not return JSON") from exc
+    parts: list[str] = []
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict) and node.get("locale", locale) == locale:
+            for key in ("title", "html"):
+                if isinstance(node.get(key), str):
+                    # One line per block element, so a change shows up as one line.
+                    parts.append(re.sub(r"(<br\s*/?>|</(?:p|li|h\d|tr)>)", r"\1\n", node[key]))
+            for value in node.values():
+                walk(value)
+
+    walk(data)
+    return "\n".join(parts)
+
+
 # ---------------------------------------------------------------------------
 # Adapter
 # ---------------------------------------------------------------------------
@@ -84,7 +113,8 @@ class PageWatcherAdapter(SourceAdapter):
         db=None,
     ) -> None:
         super().__init__(http, log=log)
-        # watchers = [{"name": str, "url": str, "css_selector": str | None}, ...]
+        # watchers = [{"name": str, "url": str, "css_selector": str | None,
+        #              "json_url": str | None}, ...]
         self.watchers = watchers or []
         self.db = db
 
@@ -105,16 +135,17 @@ class PageWatcherAdapter(SourceAdapter):
             name = entry.get("name", "unknown")
             url = entry.get("url", "")
             css_selector = entry.get("css_selector")
+            json_url = entry.get("json_url")
             if not url:
                 continue
 
             try:
-                listing = self.watch_one(name, url, css_selector)
+                listing = self.watch_one(name, url, css_selector, json_url)
                 if listing:
                     results.append(listing)
             except SourceError as exc:
                 errors.append(f"{name}: {exc}")
-                self.log(f"watch {name} failed: {exc}", "warning")
+                self.report_problem(f"watch {name} failed: {exc}")
 
         if errors and len(errors) == len(self.watchers):
             raise SourceError(f"all {len(self.watchers)} watched URLs failed: {'; '.join(errors)}")
@@ -123,20 +154,16 @@ class PageWatcherAdapter(SourceAdapter):
 
     # -- per-URL watching ---------------------------------------------------
 
-    def watch_one(self, name: str, url: str, css_selector: str | None) -> Listing | None:
+    def watch_one(
+        self, name: str, url: str, css_selector: str | None, json_url: str | None = None
+    ) -> Listing | None:
         """Watch a single URL and return a page_change listing if content changed."""
-        try:
-            html = self.http.get(url).text
-        except SourceError as exc:
-            self.log(f"watch {name} fetch failed: {exc}", "warning")
-            raise
-
-        html = _strip_non_content(html)
+        raw = self.http.get(json_url or url).text
+        html = _strip_non_content(_json_html(raw) if json_url else raw)
 
         text = self._extract_text(html, css_selector)
         if not text.strip():
-            self.log(f"watch {name}: no extractable text", "warning")
-            return None
+            raise SourceError("no readable text on the page; changes cannot be detected")
 
         current_hash = _HASH_VERSION + _page_hash(text)
 

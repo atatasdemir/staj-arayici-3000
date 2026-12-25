@@ -168,8 +168,12 @@ def _scrape_panel_context(db: Database, cfg: Config, message: str | None = None)
 
 
 def _catch_up_if_stale(db: Database, cfg: Config) -> None:
-    """Start a scrape when the last success is too old (the PC was off at the scheduled time)."""
-    last_finished = db.last_successful_scrape()
+    """Start a scrape when the last one is too old (the PC was off at the scheduled time).
+
+    A partial run counts: otherwise one source that keeps failing would make
+    every app start scrape all the others again, LinkedIn included.
+    """
+    last_finished = db.last_completed_scrape()
     if last_finished is None or db.get_running_run() is not None:
         return
     age = datetime.now(timezone.utc) - datetime.fromisoformat(last_finished)

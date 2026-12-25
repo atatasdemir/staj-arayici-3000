@@ -595,11 +595,20 @@ class Database:
             return cursor.rowcount
 
     def last_successful_scrape(self) -> str | None:
-        """finished_at of the newest 'success' run (drives catch-up + UI display)."""
+        """finished_at of the newest run where every source worked (UI display)."""
+        return self._last_finished("success")
+
+    def last_completed_scrape(self) -> str | None:
+        """finished_at of the newest run where at least one source worked (drives catch-up)."""
+        return self._last_finished("success", "partial")
+
+    def _last_finished(self, *statuses: str) -> str | None:
+        marks = ", ".join("?" * len(statuses))
         with self.connection() as conn:
             row = conn.execute(
                 "SELECT finished_at FROM scrape_runs "
-                "WHERE status = 'success' AND finished_at IS NOT NULL "
-                "ORDER BY finished_at DESC LIMIT 1"
+                f"WHERE status IN ({marks}) AND finished_at IS NOT NULL "
+                "ORDER BY finished_at DESC LIMIT 1",
+                statuses,
             ).fetchone()
         return row["finished_at"] if row else None
