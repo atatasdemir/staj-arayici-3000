@@ -60,7 +60,17 @@ To manually trigger a scrape from the UI, click **Şimdi tara** on the *Tarama* 
 
 ## 💾 Portable `.exe` (Windows)
 
-Build a single `internhunt.exe` that runs without Python or uv installed:
+Download `internhunt.exe` from the [latest release](https://github.com/atatasdemir/staj-arayici-3000/releases/latest). It runs without Python or uv installed.
+
+To publish a new one, push a version tag. GitHub Actions builds the `.exe` on Windows, checks that it starts and adds it to a new release:
+
+```powershell
+git switch main; git pull
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Or build it yourself:
 
 ```powershell
 .\scripts\build_exe.ps1
