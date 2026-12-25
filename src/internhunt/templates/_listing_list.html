@@ -23,36 +23,27 @@
     <span class="meta section-hint">{{ section.hint }}</span>
   </summary>
   <div class="cards">
-    {% for l in section.listings %}
-    {% set left = l.deadline | days_until %}
-    <article class="card">
-      <button type="button" class="star{% if l.starred %} is-starred{% endif %}"
-              aria-label="Yıldızla" aria-pressed="{{ 'true' if l.starred else 'false' }}" title="Yıldızla/çıkar"
-              hx-post="/listings/{{ l.id }}/star"
-              hx-target="#listing-list" hx-swap="innerHTML" hx-include="#filters">
-        {{ '★' if l.starred else '☆' }}
-      </button>
-      <div class="card-main">
-        <h3><a href="/listings/{{ l.id }}">{{ l.title | unescape_text }}</a></h3>
-        <p>{{ l.company | unescape_text }}{% if l.location %}<span class="meta">{% if l.company %} · {% endif %}{{ l.location | unescape_text }}</span>{% endif %}</p>
-        <p class="card-tags">
-          {% if l.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
-          {% if l.status != 'new' %}<span class="badge badge-{{ l.status }}">{{ status_labels.get(l.status, l.status) }}</span>{% endif %}
-          {% include "_relevance_badge.html" %}
-          <span class="meta">{% for s in l.sources %}{{ source_labels.get(s, s) }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
-        </p>
-      </div>
-      <div class="card-dates">
-        {% if l.deadline %}
-        <span class="meta">Son başvuru</span>
-        <strong>{{ l.deadline | format_date }}</strong>
-        <span class="days-left{% if left is not none and 0 <= left <= closing_soon_days %} is-soon{% endif %}">{{ l.deadline | days_left_label }}</span>
-        {% elif l.posted_date %}
-        <span class="meta">İlan tarihi</span>
-        <span>{{ l.posted_date | format_date }}</span>
+    {% for entry in section.entries %}
+    {% if entry.company %}
+    <details class="company-group" data-keep-open="company-{{ section.key }}-{{ entry.key }}" {% if entry.open %}open{% endif %}>
+      <summary>
+        <span class="company-name">{{ entry.company | unescape_text }}</span>
+        <span class="count">{{ entry.listings | length }} ilan</span>
+        {% if entry.deadline %}
+        {% set left = entry.deadline | days_until %}
+        <span class="meta company-deadline">{{ 'Son başvuru' if entry.same_deadline else 'En yakın son başvuru' }} <strong>{{ entry.deadline | format_date }}</strong>
+          <span class="days-left{% if left is not none and 0 <= left <= closing_soon_days %} is-soon{% endif %}">{{ entry.deadline | days_left_label }}</span></span>
         {% endif %}
+      </summary>
+      <div class="cards">
+        {% for l in entry.listings %}
+        {% include "_listing_card.html" %}
+        {% endfor %}
       </div>
-    </article>
+    </details>
+    {% else %}
+    {% with l = entry.listings[0] %}{% include "_listing_card.html" %}{% endwith %}
+    {% endif %}
     {% endfor %}
   </div>
 </details>

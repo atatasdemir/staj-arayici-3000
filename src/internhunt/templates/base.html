@@ -73,24 +73,35 @@
 
     // HTMX re-renders whole lists; keep the sections the user opened or closed that way.
     (function () {
+      // Remembered for this tab, so coming back from a listing keeps your place.
+      const STORE = "internhunt-open";
       const chosen = new Map();
-      document.addEventListener("click", (event) => {
-        const details = event.target.closest("summary")?.parentElement;
-        if (details?.dataset.keepOpen) chosen.set(details.dataset.keepOpen, !details.open);
-      });
-      document.addEventListener("htmx:afterSwap", () => {
+      try {
+        for (const [key, open] of JSON.parse(sessionStorage.getItem(STORE) || "[]")) chosen.set(key, open);
+      } catch (e) {}
+      const choose = (key, open) => {
+        chosen.set(key, open);
+        try { sessionStorage.setItem(STORE, JSON.stringify([...chosen])); } catch (e) {}
+      };
+      const restore = () => {
         document.querySelectorAll("[data-keep-open]").forEach((details) => {
           const open = chosen.get(details.dataset.keepOpen);
           if (open !== undefined) details.open = open;
         });
+      };
+      restore();
+      document.addEventListener("click", (event) => {
+        const details = event.target.closest("summary")?.parentElement;
+        if (details?.dataset.keepOpen) choose(details.dataset.keepOpen, !details.open);
       });
+      document.addEventListener("htmx:afterSwap", restore);
       // A section link also opens its section.
       document.addEventListener("click", (event) => {
         const link = event.target.closest(".section-nav a");
         const target = link && document.querySelector(link.getAttribute("href"));
         if (!target) return;
         target.open = true;
-        chosen.set(target.dataset.keepOpen, true);
+        choose(target.dataset.keepOpen, true);
       });
     })();
 

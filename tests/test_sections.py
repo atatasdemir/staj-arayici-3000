@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from internhunt.formatting import days_left_label, days_until, format_date, format_datetime
-from internhunt.sections import group_listings, section_key
+from internhunt.sections import COMPANY_GROUP_MIN, group_listings, section_key
 
 TODAY = date(2026, 12, 21)
 
@@ -76,6 +76,66 @@ def test_closed_section_is_collapsed_unless_it_is_the_only_one():
     closed = _listing(status="expired")
     assert group_listings([closed], TODAY)[0]["open"] is True
     assert [g["open"] for g in group_listings([_listing(), closed], TODAY)] == [True, False]
+
+
+def _many(count=COMPANY_GROUP_MIN, start=1, **fields) -> list[dict]:
+    return [_listing(**{"id": start + i, "company": "Baykar", **fields}) for i in range(count)]
+
+
+def _rows(section) -> list[tuple[str, list[int]]]:
+    return [(e["company"], [item["id"] for item in e["listings"]]) for e in section["entries"]]
+
+
+def test_a_company_with_many_listings_becomes_one_entry():
+    first, last = _listing(id=100, company="Otis"), _listing(id=101, company="Isuzu")
+    many = _many(deadline="2027-01-15")
+    many[1]["company"] = "BAYKAR"
+    [section] = group_listings([first, *many, last], TODAY)
+    assert _rows(section) == [("", [100]), ("Baykar", [1, 2, 3, 4, 5, 6]), ("", [101])]
+    group = section["entries"][1]
+    assert (group["deadline"], group["same_deadline"], group["open"]) == ("2027-01-15", True, False)
+    assert len(section["listings"]) == 8  # the section still counts every listing
+
+
+def test_few_or_unnamed_listings_are_not_grouped():
+    items = _many(COMPANY_GROUP_MIN - 1) + _many(start=50, company="")
+    [section] = group_listings(items, TODAY)
+    assert all(company == "" for company, _ in _rows(section))
+
+
+def test_starred_listing_stays_outside_its_company_group():
+    items = _many(COMPANY_GROUP_MIN + 1, deadline="2026-12-24")
+    items[2]["starred"] = True
+    [section] = group_listings(items, TODAY)
+    assert _rows(section) == [("Baykar", [1, 2, 4, 5, 6, 7]), ("", [3])]
+
+
+def test_group_shows_its_nearest_deadline():
+    items = _many(deadline="2027-02-01")
+    items[3]["deadline"] = "2027-01-15"
+    items[4]["deadline"] = None
+    group = group_listings(items, TODAY)[0]["entries"][0]
+    assert (group["deadline"], group["same_deadline"]) == ("2027-01-15", False)
+
+
+def test_a_group_alone_in_its_section_is_open():
+    assert group_listings(_many(), TODAY)[0]["entries"][0]["open"] is True
+
+
+@pytest.mark.parametrize("fields", [{"status": "applied"}, {"status": "saved"}])
+def test_the_users_own_sections_are_never_grouped(fields):
+    [section] = group_listings(_many(**fields), TODAY)
+    assert len(section["entries"]) == COMPANY_GROUP_MIN
+
+
+def test_page_folds_a_company_group(client):
+    db = client.app.state.db
+    for i in range(COMPANY_GROUP_MIN):
+        db.insert_listing({"title": f"Makine Stajyeri {i}", "company": "Baykar", "deadline": "2099-01-15"})
+    text = client.get("/listings").text
+    assert text.count('data-keep-open="company-match-baykar"') == 1
+    assert f'<span class="count">{COMPANY_GROUP_MIN} ilan</span>' in text
+    assert text.count('<article class="card">') == len(client.get("/api/listings").json()["items"])
 
 
 def test_date_formatting():
