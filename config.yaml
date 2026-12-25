@@ -117,6 +117,15 @@ linkedin:
   posted_within_days: 14
   expire_unseen_days: 30
 
+# Kariyer.net pacing: each run sends at most `max_searches_per_run` keyword x city
+# searches (İstanbul counts as two cities there), the longest-waiting ones first.
+# After a refusal (HTTP 403) the site is left alone for `cooldown_hours`. Listings
+# not seen again for `expire_unseen_days` move to "Kapananlar" (0 = never).
+kariyernet:
+  max_searches_per_run: 6
+  cooldown_hours: 20
+  expire_unseen_days: 30
+
 # Fixed reminders shown in the UI (no scraping involved).
 reminders:
   - name: Ulusal Staj Programı

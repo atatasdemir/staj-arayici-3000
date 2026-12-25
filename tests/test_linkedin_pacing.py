@@ -16,7 +16,8 @@ from internhunt.config import LinkedInSettings
 from internhunt.db import Database
 from internhunt.scrape import upsert_listing
 from internhunt.sources.base import HttpClient, SourceError
-from internhunt.sources.linkedin import STATE_BLOCKED_UNTIL, STATE_QUERY_HISTORY, LinkedInAdapter
+from internhunt.sources.linkedin import LinkedInAdapter
+from internhunt.sources.pacing import STATE_BLOCKED_UNTIL, STATE_QUERY_HISTORY
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SEARCH_HTML = (FIXTURES / "linkedin_search.html").read_text(encoding="utf-8")

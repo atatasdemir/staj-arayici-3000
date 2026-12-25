@@ -192,6 +192,7 @@ def _adapter_options(source_id: str, adapter_cls: type, cfg: Config, db: Databas
         "youthside": {"slugs": cfg.youthside_slugs},
         "pagewatcher": {"watchers": cfg.watchers, "db": db},
         "linkedin": {"settings": cfg.linkedin, "db": db},
+        "kariyernet": {"settings": cfg.kariyernet, "db": db},
         "kockariyerim": {"companies": cfg.kockariyerim_companies},
         "hirex": {"orgs": cfg.hirex_orgs},
         "hrpeak": {"sites": cfg.hrpeak_sites},
@@ -447,12 +448,22 @@ class _ScrapeRun:
         return self.db.get_scrape_run(self.run_id)  # type: ignore[return-value]
 
     def _unseen_cutoffs(self) -> dict[str, str]:
-        """LinkedIn runs only ever see a slice of its postings, so age decides."""
-        days = self.cfg.linkedin.expire_unseen_days
-        if not days or "linkedin" not in self.successful:
-            return {}
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-        return {"linkedin": cutoff.isoformat(timespec="seconds")}
+        """These sources only see a slice of their postings per run, so age decides.
+
+        Not for one that found nothing: it may have sat out a cooldown, and weeks of
+        being refused must not expire everything it ever found.
+        """
+        limits = {
+            "linkedin": self.cfg.linkedin.expire_unseen_days,
+            "kariyernet": self.cfg.kariyernet.expire_unseen_days,
+        }
+        found = {source for by_source in self.found_by.values() for source in by_source}
+        now = datetime.now(timezone.utc)
+        return {
+            source: (now - timedelta(days=days)).isoformat(timespec="seconds")
+            for source, days in limits.items()
+            if days and source in self.successful and source in found
+        }
 
     # -------------------------------------------------------------- reporting
 
