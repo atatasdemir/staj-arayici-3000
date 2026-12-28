@@ -105,6 +105,15 @@
       });
     })();
 
+    // "İlanlara dön" goes back to the list as it was: same filters, same place.
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("[data-back]") || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const from = document.referrer && new URL(document.referrer);
+      if (!from || from.origin !== location.origin || from.pathname !== "/listings") return;
+      event.preventDefault();
+      history.back();
+    });
+
     // Copy-to-clipboard buttons (no JS build step).
     document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-copy]");

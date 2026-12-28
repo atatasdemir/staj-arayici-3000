@@ -52,12 +52,12 @@ def _db(request: Request) -> Database:
 
 
 def listing_filters(
-    q: Annotated[str | None, Query(description="title/company/description contains")] = None,
+    q: Annotated[str | None, Query(description="words that must all appear in title/company/location/description; accents and case ignored")] = None,
     source: Annotated[
         list[str] | None,
         Query(description="source id, e.g. youthall; repeat it to match any of several"),
     ] = None,
-    city: Annotated[str | None, Query(description="substring of location")] = None,
+    city: Annotated[str | None, Query(description="city name; listings without a known city are included")] = None,
     status: StatusLiteral | None = None,
     new_only: Annotated[bool, Query(description="only status=new")] = False,
     since: Annotated[str | None, Query(description="only listings with first_seen since ISO timestamp")] = None,

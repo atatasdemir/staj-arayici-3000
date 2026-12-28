@@ -814,3 +814,33 @@ def test_no_password_on_loopback_stays_open(client, path):
 
 def test_no_password_ignores_a_credentials_header(client):
     assert client.get("/api/config", headers=_basic("whatever")).status_code == 200
+
+def test_listings_responses_are_not_cached(client):
+    # Page and fragment share a URL: a cached fragment would show up on Back.
+    for headers in ({}, {"HX-Request": "true"}):
+        response = client.get("/listings", headers=headers)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["vary"] == "HX-Request"
+
+
+def test_star_and_status_keep_the_note_being_typed(client):
+    client.post("/listings/1/star", data={"notes": "yarım not"}, headers={"HX-Target": "detail-content"})
+    assert client.get("/api/listings/1").json()["notes"] == "yarım not"
+    client.post("/listings/1/status", data={"status": "saved", "notes": "tam not"})
+    assert client.get("/api/listings/1").json()["notes"] == "tam not"
+    client.post("/listings/1/star", data={}, headers={"HX-Target": "listing-list"})  # no note box there
+    assert client.get("/api/listings/1").json()["notes"] == "tam not"
+    text = client.get("/listings/1").text
+    assert text.count('hx-include="[name=notes]"') == 2
+
+
+def test_recent_filter_and_badge(client):
+    db = client.app.state.db
+    db.insert_listing({"title": "Makine Stajyeri Taze", "company": "C"})
+    old = {"first_seen": "2026-01-01T00:00:00+00:00"}
+    db.insert_listing({"title": "Makine Stajyeri Eski", "company": "C", **old})
+    text = client.get("/listings", params={"recent": "true"}).text
+    assert "Makine Stajyeri Taze" in text and "Makine Stajyeri Eski" not in text
+    assert "Yeni eklendi" in text and "Filtre: Son 7 gün" in text and "since=" in text
+    old_only = client.get("/listings", params={"q": "eski makine"}).text
+    assert "1 Oca 2026 eklendi" in old_only and "Yeni eklendi" not in old_only

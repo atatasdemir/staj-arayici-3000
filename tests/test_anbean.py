@@ -7,6 +7,7 @@ breakage is caught offline.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -79,7 +80,7 @@ def test_parse_deadline_various_formats():
 
 def test_is_past_deadline_future():
     """A future deadline should not be considered past."""
-    assert not is_past_deadline("2027-01-01")
+    assert not is_past_deadline("2027-01-01", today=date(2026, 12, 28))
 
 
 def test_is_past_deadline_past():

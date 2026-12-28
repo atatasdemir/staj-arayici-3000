@@ -96,6 +96,9 @@ $env:INTERNHUNT_AUTH_PASSWORD="..."; uv run python -m internhunt serve   # whole
 
 - **Shared helpers**: text folding lives in `text.py`, HTML/JSON-LD/date/city parsing in `sources/parsing.py`. Use them in new adapters; only selectors and site quirks belong in the adapter. `fold()` builds the stored dedupe keys and pagewatcher's `_norm()` feeds stored hashes: changing either output breaks matching against existing rows.
 - **Relevance scores are cached in memory** (`_score`, keyed by title, description and rules), because every page view scores every listing. It must stay a pure function of its arguments.
+- **Search and city filters compare `fold()`ed text in Python**, after the SQL: SQLite's `LIKE` and `ORDER BY` only understand ASCII letters ("muhendis" found nothing). The city filter keeps listings that name no city, because Baykar never gives one.
+- **`/listings` is `no-store`**: the page and its HTMX fragment share the URL, and Back showed the cached bare fragment.
+- **The star and status controls on the detail page send the note box along**, because their response replaces it.
 - **UI form routes are plain `def`** and get the form through `FormDep`. An `async def` route that touches SQLite or fetches a URL blocks every other request.
 - **`upsert_listing` and `expire_missing` start with `BEGIN IMMEDIATE`**: lookup and write are one transaction, so the web app and the scraper can't overwrite each other's change in between.
 - `run_scrape` only validates and opens the run; `_ScrapeRun` does the work. `_fetch` is its only method that runs in worker threads.

@@ -1,7 +1,7 @@
 {% set left = listing.deadline | days_until %}
 <div id="detail-content" class="stack"
      hx-get="/listings/{{ listing.id }}" hx-trigger="listingsChanged from:body" hx-swap="outerHTML">
-  <p class="back-link"><a href="/listings">← İlanlara dön</a></p>
+  <p class="back-link"><a href="/listings" data-back>← İlanlara dön</a></p>
 
   <section class="panel detail-header" aria-labelledby="detail-title">
     <h1 id="detail-title">{{ listing.title | unescape_text }}</h1>
@@ -35,11 +35,11 @@
       <a role="button" class="outline" href="{{ listing.url }}" target="_blank" rel="noopener">Orijinal ilanı aç ↗</a>
       {% endif %}
       <button type="button" class="secondary outline" aria-pressed="{{ 'true' if listing.starred else 'false' }}"
-              hx-post="/listings/{{ listing.id }}/star"
+              hx-post="/listings/{{ listing.id }}/star" hx-include="[name=notes]"
               hx-target="#detail-content" hx-swap="outerHTML">
         {{ '★ Yıldızlı' if listing.starred else '☆ Yıldızla' }}
       </button>
-      <form hx-post="/listings/{{ listing.id }}/status"
+      <form hx-post="/listings/{{ listing.id }}/status" hx-include="[name=notes]"
             hx-target="#detail-content" hx-swap="outerHTML" hx-trigger="change">
         <label for="detail-status">Durum</label>
         <select name="status" id="detail-status">

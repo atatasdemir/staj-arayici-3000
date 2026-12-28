@@ -36,6 +36,7 @@ from internhunt.formatting import (
     format_date,
     format_datetime,
     format_description,
+    is_recent,
     unescape_text,
 )
 from internhunt.import_url import ImportURLError, fetch_listing_from_url, store_imported
@@ -63,6 +64,10 @@ SORT_OPTIONS: tuple[tuple[str, str, str], ...] = (
     ("title", "asc", "Başlık (A-Z)"),
     ("company", "asc", "Şirket (A-Z)"),
 )
+
+# "Son 7 günde eklenen" filter, and the "Yeni eklendi" badge on cards.
+RECENT_FILTER_DAYS = 7
+RECENT_BADGE_DAYS = 3
 
 # Display names for the raw values stored by scrape.py.
 RUN_STATUS_LABELS: dict[str, str] = {
@@ -101,12 +106,29 @@ def _static_version(path: Path) -> str:
 
 
 def _ui_filters(params) -> dict:
-    """parse_listing_filters(), plus the dropdown's combined "column:order" sort."""
+    """parse_listing_filters(), plus what only the page's form sends.
+
+    That is the dropdown's combined "column:order" sort and the "recent" checkbox,
+    which becomes the API's `since`.
+    """
     filters = parse_listing_filters(params)
     column, separator, order = filters["sort"].partition(":")
     if separator:
         filters["sort"], filters["order"] = column, order
+    if params.get("recent") == "true":
+        since = datetime.now(timezone.utc) - timedelta(days=RECENT_FILTER_DAYS)
+        filters["since"] = since.isoformat(timespec="seconds")
     return filters
+
+
+def _unsaved_notes(form: FormData) -> str | None:
+    """The note box, sent along by the star and status controls of the detail page.
+
+    Both replace the whole page part, so a note being typed would be lost.
+    None (no note box in this form) leaves the stored note alone.
+    """
+    notes = form.get("notes")
+    return notes if isinstance(notes, str) else None
 
 
 def _active_filters(filters: dict) -> list[str]:
@@ -117,6 +139,7 @@ def _active_filters(filters: dict) -> list[str]:
         filters["city"],
         STATUS_LABELS.get(filters["status"], filters["status"]) if filters["status"] else "",
         "Sadece yeni" if filters["new_only"] else "",
+        f"Son {RECENT_FILTER_DAYS} gün" if filters.get("since") else "",
         "Yıldızlı" if filters["starred"] else "",
         "Alakasızlar dahil" if filters["show_irrelevant"] else "",
     ]
@@ -232,6 +255,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         trigger_labels=TRIGGER_LABELS,
         closing_soon_days=CLOSING_SOON_DAYS,
         static_version=_static_version(assets / "static" / "app.css"),
+        recent_filter_days=RECENT_FILTER_DAYS,
+        recent_badge_days=RECENT_BADGE_DAYS,
         config=cfg,
     )
     templates.env.filters.update(
@@ -241,6 +266,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         format_datetime=format_datetime,
         days_until=days_until,
         days_left_label=days_left_label,
+        is_recent=is_recent,
     )
     app.state.templates = templates
 
@@ -278,7 +304,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         filters = _ui_filters(request.query_params)
         context = _list_context(app.state.db, app.state.config, filters)
         name = "_listing_list.html" if _is_htmx(request) else "listings.html"
-        return render(request, name, context)
+        response = render(request, name, context)
+        # The page and its HTMX fragment share this URL. Without this, the Back
+        # button can show the cached bare fragment, or a list from before an edit.
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Vary"] = "HX-Request"
+        return response
 
     @app.get("/listings/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def listing_detail(request: Request, listing_id: int) -> HTMLResponse:
@@ -295,7 +326,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         listing = db.get_listing(listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail="listing not found")
-        updated = db.update_listing(listing_id, starred=not listing["starred"])
+        updated = db.update_listing(
+            listing_id, starred=not listing["starred"], notes=_unsaved_notes(form)
+        )
         if request.headers.get("hx-target") == "detail-content":
             return render(request, "_detail.html", {"listing": updated})
         # The filter form is hx-include'd by the star button, so the list is
@@ -308,7 +341,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         status = str(form.get("status", ""))
         if status not in STATUSES:
             raise HTTPException(status_code=422, detail=f"invalid status: {status!r}")
-        updated = app.state.db.update_listing(listing_id, status=status)
+        updated = app.state.db.update_listing(
+            listing_id, status=status, notes=_unsaved_notes(form)
+        )
         return render_changed_listing(request, updated)
 
     @app.post("/listings/{listing_id}/notes", response_class=HTMLResponse, include_in_schema=False)

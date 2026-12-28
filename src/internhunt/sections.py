@@ -6,7 +6,8 @@ so the chosen sort applies inside each section. The one exception is "closing",
 which is always nearest deadline first.
 
 Inside a section, a company with many listings (Baykar posts over a hundred at
-once) becomes one expandable entry, so it cannot bury everyone else.
+once) becomes one expandable entry, so it cannot bury everyone else. Its best
+matches come first; the chosen sort only orders equally relevant ones.
 """
 
 from __future__ import annotations
@@ -94,6 +95,7 @@ def section_entries(key: str, listings: list[dict]) -> list[dict]:
 
 
 def _company_group(key: str, members: list[dict]) -> dict:
+    members = sorted(members, key=lambda listing: -(listing.get("relevance") or 0))
     deadlines = [str(item.get("deadline") or "")[:10] for item in members]
     dated = [value for value in deadlines if days_until(value) is not None]
     return {

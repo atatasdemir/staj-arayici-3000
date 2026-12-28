@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from markupsafe import Markup, escape
 
@@ -142,6 +142,17 @@ def days_until(value: object, today: date | None = None) -> int | None:
     if parsed is None:
         return None
     return (parsed - (today or date.today())).days
+
+
+def is_recent(value: object, days: int, now: datetime | None = None) -> bool:
+    """True when a stored UTC timestamp is less than `days` days old."""
+    try:
+        parsed = datetime.fromisoformat(str(value or ""))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return (now or datetime.now(timezone.utc)) - parsed < timedelta(days=days)
 
 
 def days_left_label(value: object) -> str:
