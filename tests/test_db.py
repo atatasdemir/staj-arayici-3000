@@ -287,3 +287,31 @@ def test_delete_scrape_runs_protects_running(db: Database):
     remaining = db.list_scrape_runs()
     assert len(remaining) == 1
     assert remaining[0]["status"] == "running"
+
+
+def _titles(db: Database, **filters) -> set[str]:
+    return {item["title"] for item in db.list_listings(**filters)}
+
+
+@pytest.mark.parametrize("q", ["muhendis", "MÜHENDİS", "stajı makine", "ISTANBUL makine"])
+def test_search_ignores_turkish_letters_case_and_word_order(db: Database, q):
+    db.insert_listing({"title": "Makine Mühendisi", "location": "İstanbul", "description": "Yaz stajı"})
+    db.insert_listing({"title": "Pazarlama Stajı", "location": "İstanbul"})
+    assert _titles(db, q=q) == {"Makine Mühendisi"}
+
+
+def test_city_filter_keeps_listings_that_name_no_city(db: Database):
+    for location in (
+        "Istanbul", "Greater İstanbul", "", "Türkiye", "TR", "Kocaeli (Tümü) +4 il daha", "Ankara",
+    ):
+        db.insert_listing({"title": location or "none", "location": location})
+    assert _titles(db, city="İstanbul") == {
+        "Istanbul", "Greater İstanbul", "none", "Türkiye", "TR", "Kocaeli (Tümü) +4 il daha",
+    }
+
+
+def test_title_sort_follows_turkish_letters(db: Database):
+    for title in ("Zorlu", "Çimsa", "İnsan", "Arçelik"):
+        db.insert_listing({"title": title})
+    ordered = [item["title"] for item in db.list_listings(sort="title", order="asc")]
+    assert ordered == ["Arçelik", "Çimsa", "İnsan", "Zorlu"]

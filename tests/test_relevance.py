@@ -157,3 +157,58 @@ def test_different_rules_do_not_share_a_cached_score():
     assert score("Kaynak Stajyeri").score == 0
     rules = RelevanceRules.from_config({"positive": ["kaynak"]})
     assert score("Kaynak Stajyeri", rules=rules).score == 3
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Üniversitelerin Makine, Uçak, Otomotiv Mühendisliği bölümlerinde okuyan",
+        "students in mechanical, electrical-electronics or industrial engineering",
+        "Makina / Mekatronik Mühendisliği",
+    ],
+)
+def test_department_lists_name_mechanical_engineering(text):
+    assert score("Staj Programı", text).score == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Makine öğrenmesi ve yazılım mühendisliği", "makine elemanları. Yazılım mühendisliği bölümü"],
+)
+def test_other_uses_of_makine_are_not_a_department(text):
+    assert score("Staj Programı", text).score == 0
+
+
+def test_a_department_list_never_turns_an_off_topic_title_into_a_match():
+    text = "Makine, Bilgisayar Mühendisliği"
+    assert score("Yazılım Geliştirme Ar-Ge Mühendisi", text).score == 1
+    assert score("Pazarlama Stajyeri", text).score == -3
+
+
+def test_technician_roles_are_unsure_at_best():
+    assert score("Mekanik İmalat / Teknisyen - Tekniker").score == 1
+    assert score("Mekanik İmalat Mühendisi / Tekniker").score >= 2
+
+
+def test_full_time_long_term_program_is_not_hidden():
+    title = "MBT Uzun Dönem Yurtdışı Staj Programı"
+    assert score(title).score == -2
+    assert score(title, "full time internship position, 5 days in a week").score == 0
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Makina Stajyeri", 4),
+        ("Ar&Ge Stajyeri", 3),
+        ("Ar-Ge Stajyeri", 3),
+        ("Motor Teknolojileri - Tasarım", 3),
+        ("Commercial Vehicles R&D Intern", 3),
+        ("Satış Sonrası Hizmetler Stajyeri", 0),
+        ("Satış Stajyeri", -5),
+        ("ERP Mühendisi", -3),
+        ("Android Stajyeri", -5),
+    ],
+)
+def test_title_terms_added_after_the_december_review(title, expected):
+    assert score(title).score == expected

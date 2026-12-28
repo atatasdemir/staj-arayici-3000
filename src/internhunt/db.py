@@ -20,6 +20,9 @@ from typing import Iterator, Sequence
 
 from internhunt.text import fold
 
+# Folded country-level locations; see _in_city().
+_NO_CITY = frozenset({"", "tr", "tur", "turkey", "turkiye"})
+
 STATUSES: tuple[str, ...] = (
     "new",
     "saved",
@@ -181,6 +184,20 @@ def parse_listing_filters(params) -> dict:
         "sort": text("sort") or "first_seen",
         "order": text("order") or "desc",
     }
+
+
+def _has_words(row: sqlite3.Row, words: list[str]) -> bool:
+    text = fold(" ".join((row["title"], row["company"], row["location"], row["description"])))
+    return all(word in text for word in words)
+
+
+def _in_city(location: str, city: str) -> bool:
+    """`city` is folded. A location that doesn't name every city is kept.
+
+    Baykar gives no city at all, and "İstanbul (Tümü) +4 il daha" hides some.
+    """
+    folded = fold(location)
+    return city in folded or folded in _NO_CITY or "il daha" in folded
 
 
 def row_to_listing(row: sqlite3.Row) -> dict:
@@ -380,20 +397,18 @@ class Database:
         sort: str = "first_seen",
         order: str = "desc",
     ) -> list[dict]:
+        """Listings matching every given filter.
+
+        `q` (each word, anywhere) and `city` compare folded text, which SQLite
+        cannot do: its LIKE and ORDER BY only understand ASCII letters.
+        """
         clauses: list[str] = []
         params: list = []
-        if q:
-            like = f"%{q}%"
-            clauses.append("(title LIKE ? OR company LIKE ? OR description LIKE ?)")
-            params.extend([like, like, like])
         if source:
             # Any of the given ids. sources holds a JSON array text like
             # ["youthall","linkedin"].
             clauses.append(f"({' OR '.join(['sources LIKE ?'] * len(source))})")
             params.extend(f'%"{source_id}"%' for source_id in source)
-        if city:
-            clauses.append("location LIKE ?")
-            params.append(f"%{city}%")
         if status:
             clauses.append("status = ?")
             params.append(status)
@@ -419,6 +434,12 @@ class Database:
         )
         with self.connection() as conn:
             rows = conn.execute(sql, params).fetchall()
+        if words := fold(q).split():
+            rows = [row for row in rows if _has_words(row, words)]
+        if wanted_city := fold(city):
+            rows = [row for row in rows if _in_city(row["location"], wanted_city)]
+        if sort_col in ("title", "company"):
+            rows.sort(key=lambda row: fold(row[sort_col]), reverse=sort_dir == "DESC")
         return [row_to_listing(row) for row in rows]
 
     def count_listings(self) -> int:

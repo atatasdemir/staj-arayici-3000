@@ -12,9 +12,10 @@
     <p>{{ l.company | unescape_text }}{% if l.location %}<span class="meta">{% if l.company %} · {% endif %}{{ l.location | unescape_text }}</span>{% endif %}</p>
     <p class="card-tags">
       {% if l.kind == 'page_change' %}<span class="badge badge-watch">Sayfa değişikliği</span>{% endif %}
+      {% if l.status == 'new' and l.first_seen | is_recent(recent_badge_days) %}<span class="badge badge-new">Yeni eklendi</span>{% endif %}
       {% if l.status != 'new' %}<span class="badge badge-{{ l.status }}">{{ status_labels.get(l.status, l.status) }}</span>{% endif %}
       {% include "_relevance_badge.html" %}
-      <span class="meta">{% for s in l.sources %}{{ source_labels.get(s, s) }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      <span class="meta">{% for s in l.sources %}{{ source_labels.get(s, s) }}{% if not loop.last %}, {% endif %}{% endfor %} · {{ l.first_seen | format_date }} eklendi</span>
     </p>
   </div>
   <div class="card-dates">

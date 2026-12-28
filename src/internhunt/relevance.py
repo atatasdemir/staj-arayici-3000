@@ -14,6 +14,9 @@ Scoring (title terms weigh most, the description only adds evidence):
   little: a zorunlu staj is a full-time summer internship;
 - a description that names mechanical engineering as a wanted department adds
   a little, so generic "all departments" programs that include makine float up.
+  Lists count too ("Makine, Uçak, Otomotiv Mühendisliği"). It never lifts a title
+  with a negative term above "unsure";
+- technician titles (teknisyen, tekniker) without "mühendis" stay "unsure" at best.
 
 A listing scoring below ``threshold`` (config ``relevance.threshold``, default 0)
 is *irrelevant* and hidden from the default listing view. Page-change entries,
@@ -42,6 +45,7 @@ PROTECTED_STATUSES: frozenset[str] = frozenset({"saved", "applied", "interview",
 # (term, weight). Title matches only.
 DEFAULT_POSITIVE: tuple[tuple[str, int], ...] = (
     ("makine", 4),
+    ("makina", 4),
     ("mechanical", 4),
     ("mekanik", 3),
     ("mekatronik", 3),
@@ -56,9 +60,16 @@ DEFAULT_POSITIVE: tuple[tuple[str, int], ...] = (
     ("assembly", 2),
     ("urun gelistirme", 3),
     ("product development", 3),
-    ("ar-ge", 3),
+    ("ar ge", 3),
+    ("ar&ge", 3),
     ("arge", 3),
     ("r&d", 3),
+    ("motor teknoloji", 3),
+    # These cancel the "commercial", "sales" and "satis" penalties below.
+    ("commercial vehicle", 4),
+    ("after sales", 5),
+    ("aftersales", 5),
+    ("satis sonrasi", 5),
     ("tasarim muhendis", 3),
     ("design engineer", 2),
     ("mekanik tasarim", 3),
@@ -153,6 +164,17 @@ DEFAULT_NEGATIVE: tuple[tuple[str, int], ...] = (
     ("lighting design", 3),
     ("grafik", 4),
     ("graphic", 4),
+    ("bilgi teknolojileri", 5),
+    ("android", 5),
+    ("ui", 5),
+    ("nsosyal", 5),
+    ("erp", 5),
+    ("ogretmen", 5),
+    ("egitmen", 5),
+    ("itfaiye", 5),
+    ("medya iliskileri", 5),
+    ("customer support", 5),
+    ("dogal dil", 5),
 )
 
 # Titles that are internships, but not a full-time summer (zorunlu) internship.
@@ -175,6 +197,26 @@ DEFAULT_DESCRIPTION_POSITIVE: tuple[tuple[str, int], ...] = (
     ("mechanical engineering", 2),
     ("mekatronik muhendisligi", 1),
 )
+
+# "Makine, Uçak, Otomotiv Mühendisliği": Turkish ads write "mühendisliği" once, at
+# the end of the list. "makine öğrenmesi" (machine learning) must not match.
+_DEPARTMENT_LIST_RE = re.compile(
+    r"(?<![a-z0-9])(?:makin[ea]|mechanical)"
+    r"(?=\s*(?:,|/|-|\)|ve |veya |and |or |& |muhendis|engineering))"
+    r"(?:(?!ogren[im])[^.;:]){0,160}?(?:muhendis|bolum|engineering)"
+)
+
+# Programs called "uzun dönem" that are full-time still fit a summer internship.
+_LONG_TERMS = frozenset({"uzun donem", "long term"})
+_FULL_TIME_RE = re.compile(
+    r"full[ -]?time (?:summer )?intern|5 days (?:in )?(?:a|per) week"
+    r"|haftanin 5 (?:is )?gunu|haftada 5 (?:is )?gun"
+)
+
+_TECHNICIAN_RE = re.compile(r"(?<![a-z0-9])(?:teknisyen|tekniker)")
+
+# The highest score that still means "unsure" (sections.py shows 2 and up as a match).
+UNSURE_MAX = 1
 
 # Cap on what the description can add, so a long text listing every
 # department never outweighs a clearly off-topic title.
@@ -258,7 +300,9 @@ def score(title: str, description: str = "", rules: RelevanceRules | None = None
 @lru_cache(maxsize=4096)
 def _score(title: str, description: str, rules: RelevanceRules) -> tuple[int, tuple[str, ...]]:
     folded_title = fold(title)
+    folded_description = fold(description)
     total = 0
+    off_topic = False
     reasons: list[str] = []
     for terms, sign, note in (
         (rules.positive, 1, ""),
@@ -266,14 +310,25 @@ def _score(title: str, description: str, rules: RelevanceRules) -> tuple[int, tu
         (rules.not_summer, -1, " (yaz stajı değil)"),
     ):
         for term, weight in _matches(folded_title, terms):
+            if fold(term) in _LONG_TERMS and _FULL_TIME_RE.search(folded_description):
+                continue
             total += sign * weight
+            off_topic = off_topic or terms is rules.negative
             reasons.append(f"{'+' if sign > 0 else '-'}{weight} {term}{note}")
     if description:
-        hits = _matches(fold(description), rules.description_positive)
-        bonus = min(sum(weight for _, weight in hits), DESCRIPTION_CAP)
+        hits = _matches(folded_description, rules.description_positive)
+        found = sum(weight for _, weight in hits)
+        if _DEPARTMENT_LIST_RE.search(folded_description):
+            found += DESCRIPTION_CAP
+        bonus = min(found, DESCRIPTION_CAP)
+        if off_topic:
+            bonus = min(bonus, max(UNSURE_MAX - total, 0))
         if bonus:
             total += bonus
             reasons.append(f"+{bonus} açıklamada makine mühendisliği")
+    if total > UNSURE_MAX and _TECHNICIAN_RE.search(folded_title) and "muhendis" not in folded_title:
+        total = UNSURE_MAX
+        reasons.append(f"en çok {UNSURE_MAX}: teknisyen/tekniker")
     return total, tuple(reasons)
 
 

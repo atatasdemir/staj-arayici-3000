@@ -50,6 +50,7 @@
           <fieldset class="filter-toggles">
             <legend>Göster</legend>
             <label><input type="checkbox" name="new_only" value="true" {% if filters.new_only %}checked{% endif %} /> Sadece yeni</label>
+            <label><input type="checkbox" name="recent" value="true" {% if filters.since %}checked{% endif %} /> Son {{ recent_filter_days }} günde eklenen</label>
             <label><input type="checkbox" name="starred" value="true" {% if filters.starred %}checked{% endif %} /> Sadece yıldızlı</label>
             <label title="Makine mühendisliği yaz stajına uymayan ilanlar (yazılım, pazarlama, finans, yarı zamanlı…) varsayılan olarak gizlenir"><input type="checkbox" name="show_irrelevant" value="true" {% if filters.show_irrelevant %}checked{% endif %} /> Alakasızları göster</label>
           </fieldset>

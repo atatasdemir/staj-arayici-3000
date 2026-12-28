@@ -186,3 +186,11 @@ def test_partial_names_active_filters(client):
         "/listings", params={"city": "Kocaeli", "starred": "true"}, headers={"HX-Request": "true"}
     ).text
     assert "Filtre: Kocaeli, Yıldızlı" in text
+
+
+def test_best_matches_come_first_inside_a_company_group():
+    items = _many()
+    items[4]["relevance"] = 9
+    items[1]["relevance"] = 2
+    group = group_listings(items, TODAY)[0]["entries"][0]
+    assert [item["id"] for item in group["listings"]] == [5, 1, 3, 4, 6, 2]
