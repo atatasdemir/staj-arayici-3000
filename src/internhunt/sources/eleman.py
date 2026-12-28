@@ -21,6 +21,11 @@ Site facts (verified during milestone 5):
   jobLocation (addressLocality/addressRegion/addressCountry="TR"); the page
   <title> is "<job> - <city> - <company> - İlan No : <id> | Eleman.net".
 
+- On 28 Dec 2026 the site began answering every request with 403, starting with
+  the first one of a run, after working normally the day before. The adapter
+  stops at the first refusal and stays away for COOLDOWN_HOURS; it never tries
+  to get around it.
+
 Selectors/URL patterns are kept here only (never guessed).
 """
 
@@ -33,7 +38,8 @@ from html import unescape
 from urllib.parse import urlencode, urljoin
 
 from internhunt.sources import base
-from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError
+from internhunt.sources.pacing import SearchPacer, local_time, utc_now
 from internhunt.sources.parsing import (
     clean_text,
     find_job_posting,
@@ -48,6 +54,11 @@ SEARCH_BASE = f"{BASE_URL}/is-ilanlari"
 # Verified live: "stajyer mühendis" as a GET query returns a genuine search
 # page (3 results); use it as the guaranteed fallback query.
 DEFAULT_QUERY = "stajyer mühendis"
+
+# The site refusing this client. Never retried and never worked around.
+BLOCK_STATUSES = frozenset({403, 429})
+# How long to leave the site alone after a refusal: a daily run tries once.
+COOLDOWN_HOURS = 20.0
 
 _LISTING_HREF_RE = re.compile(r'href="(https://www\.eleman\.net/is-ilani/[^"]+)"', re.I)
 _PAGE_TEXT_RE = re.compile(r'class="d-information">\s*<div[^>]*>(.*?)</div>', re.S | re.I)
@@ -252,7 +263,39 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
 class ElemanAdapter(SourceAdapter):
     id = "eleman"
 
+    def __init__(self, http, log=None, db=None, now=utc_now) -> None:
+        super().__init__(http, log=log)
+        # Only its cooldown is used: every search is sent in every run.
+        self.pacer = SearchPacer(
+            self.id, db, max_searches=0, cooldown_hours=COOLDOWN_HOURS, now=now
+        )
+
+    def _refused(self, exc: SourceError) -> bool:
+        """Whether the site refused us; if so, the cooldown starts."""
+        if not (isinstance(exc, HttpStatusError) and exc.status_code in BLOCK_STATUSES):
+            return False
+        until = self.pacer.start_cooldown()
+        if until is not None:
+            self.log(
+                f"eleman: refused (HTTP {exc.status_code}) - not contacting the site again "
+                f"until {local_time(until)} ({COOLDOWN_HOURS:g} h cooldown)",
+                "warning",
+            )
+        return True
+
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
+        self.pacer.start_run()
+        self.skip_expiry = False
+        until = self.pacer.blocked_until()
+        if until is not None:
+            # Asking again while refused can only prolong it.
+            self.skip_expiry = True
+            self.report_problem(
+                f"Eleman.net refused an earlier run; not contacting it until {local_time(until)}. "
+                "Stored listings are kept."
+            )
+            return []
+
         # Eleman.net: real searches via ?aranan=<query>&arandi=e (the old
         # path form fell back to the unfiltered generic list - see module
         # docstring). Cities are enforced client-side: the sehir field does
@@ -269,16 +312,21 @@ class ElemanAdapter(SourceAdapter):
         seen_urls: set[str] = set()
         out: list[Listing] = []
         failures: list[str] = []
-        self.skip_expiry = False
+        refusal: SourceError | None = None
         raw_total = 0
         dropped_signal = 0
         dropped_city = 0
 
         for query in queries:
+            if refusal is not None:
+                break
             url = build_search_url(query)
             try:
-                resp = self.http.get(url)
+                resp = self.http.get(url, no_retry=BLOCK_STATUSES)
             except SourceError as exc:
+                if self._refused(exc):
+                    refusal = exc
+                    break
                 failures.append(f"{query}: {exc}")
                 self.log(f"search failed for {query!r}: {exc}", "warning")
                 continue
@@ -311,9 +359,12 @@ class ElemanAdapter(SourceAdapter):
                     continue
 
                 try:
-                    detail = self.http.get(card.url)
+                    detail = self.http.get(card.url, no_retry=BLOCK_STATUSES)
                     listing = parse_detail(detail.text, str(detail.url))
                 except SourceError as exc:
+                    if self._refused(exc):
+                        refusal = exc
+                        break
                     self.skip_expiry = True
                     self.log(f"detail fetch failed: {card.url} ({exc})", "warning")
                     continue
@@ -332,9 +383,14 @@ class ElemanAdapter(SourceAdapter):
                     continue
                 out.append(listing)
 
-        if len(failures) == len(queries):
+        if refusal is not None:
+            if not out:
+                raise SourceError(f"Eleman.net refused the app - {refusal}")
+            self.skip_expiry = True
+            self.report_problem(f"stopped after a refusal, earlier results kept: {refusal}")
+        elif len(failures) == len(queries):
             raise SourceError(f"every search failed - {failures[0]}")
-        if failures:
+        elif failures:
             self.skip_expiry = True
             self.report_problem(f"eleman: {len(failures)} of {len(queries)} searches failed")
         elif not raw_total:

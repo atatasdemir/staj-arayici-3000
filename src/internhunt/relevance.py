@@ -174,6 +174,13 @@ DEFAULT_NEGATIVE: tuple[tuple[str, int], ...] = (
     ("itfaiye", 5),
     ("medya iliskileri", 5),
     ("customer support", 5),
+    ("customer experience", 5),
+    ("musteri deneyimi", 5),
+    ("emlak", 5),
+    ("gayrimenkul", 5),
+    ("real estate", 5),
+    ("kargo", 4),
+    ("cargo", 4),
     ("dogal dil", 5),
 )
 

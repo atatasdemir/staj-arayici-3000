@@ -210,6 +210,7 @@ def _adapter_options(source_id: str, adapter_cls: type, cfg: Config, db: Databas
         "linkedin": {"settings": cfg.linkedin, "db": db, "rules": cfg.relevance},
         "youthall": {"rules": cfg.relevance},
         "kariyernet": {"settings": cfg.kariyernet, "db": db},
+        "eleman": {"db": db},
         "kockariyerim": {"companies": cfg.kockariyerim_companies},
         "hirex": {"orgs": cfg.hirex_orgs},
         "hrpeak": {"sites": cfg.hrpeak_sites},
