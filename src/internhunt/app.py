@@ -194,9 +194,11 @@ def _catch_up_if_stale(db: Database, cfg: Config) -> None:
     """Start a scrape when the last one is too old (the PC was off at the scheduled time).
 
     A partial run counts: otherwise one source that keeps failing would make
-    every app start scrape all the others again, LinkedIn included.
+    every app start scrape all the others again, LinkedIn included. A run of just
+    one source does not, unless only one is enabled.
     """
-    last_finished = db.last_completed_scrape()
+    enabled = sum(1 for sid, on in cfg.sources.items() if on and sid in ADAPTERS)
+    last_finished = db.last_completed_scrape(min_sources=min(enabled, 2))
     if last_finished is None or db.get_running_run() is not None:
         return
     age = datetime.now(timezone.utc) - datetime.fromisoformat(last_finished)
@@ -420,7 +422,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         """Clear scrape run history (HTMX: returns refreshed panel)."""
         fail_stale_runs(app.state.db)
         deleted = app.state.db.delete_scrape_runs(keep_latest=0)
-        message = f"{deleted} çalışma silindi."
+        message = f"{deleted} çalışma silindi. Son tam tarama, açılıştaki otomatik tarama için saklanır."
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)
         return render(request, "_scrape_panel.html", context)
 

@@ -26,3 +26,16 @@ def fold(value: str | None) -> str:
     would stop existing listings from matching their next scrape.
     """
     return " ".join(strip_diacritics(value).replace("ı", "i").casefold().split())
+
+
+def strip_job_page_suffix(title: str, company: str = "") -> str:
+    """LinkedIn page title -> job title.
+
+    "Üretim Stajyeri - Firma — Türkiye İş İlanları" -> "Üretim Stajyeri".
+    """
+    if not title.endswith("İş İlanları") or " — " not in title:
+        return title
+    head = title.rpartition(" — ")[0]
+    if company and head.endswith(f" - {company}"):
+        return head[: -len(company) - 3].strip()
+    return (head.rpartition(" - ")[0] or head).strip()

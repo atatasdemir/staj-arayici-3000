@@ -141,3 +141,8 @@ def test_search_detail_failure_keeps_card():
     assert listings[0].description == ""
     assert listings[0].company == "Mercedes-Benz Türk"
     assert any("detail failed" in msg for _, msg in logs)
+
+
+def test_job_links_without_readable_cards_mean_the_page_changed():
+    with pytest.raises(SourceError, match="structure changed"):
+        parse_org(ORG_HTML.replace("job-card", "posting"), org_url(SLUG))

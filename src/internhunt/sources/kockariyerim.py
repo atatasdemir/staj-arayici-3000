@@ -146,10 +146,13 @@ class KocKariyerimAdapter(SourceAdapter):
                 self.log(f"kockariyerim: {label} page {pages + 1} failed, keeping earlier pages ({exc})", "warning")
                 return cards, False
             page_cards, total, next_url = parse_list(response.text, str(response.url))
-            if total is None and not page_cards:
-                raise SourceError(
-                    f"kockariyerim: no job count and no cards on {url} - page structure changed"
-                )
+            if not page_cards and total != 0:
+                count = "no job count" if total is None else f"the page says {total} job(s)"
+                problem = f"kockariyerim: {count} but no cards on {url} - page structure changed"
+                if pages == 0:
+                    raise SourceError(problem)
+                self.report_problem(problem)
+                return cards, False
             cards.extend(page_cards)
             pages += 1
             url = next_url

@@ -116,6 +116,8 @@ class PageWatcherAdapter(SourceAdapter):
         # watchers = [{"name": str, "url": str, "css_selector": str | None,
         #              "json_url": str | None}, ...]
         self.watchers = watchers or []
+        # Pages that changed: (url, hash, text), saved by after_store().
+        self._changed: list[tuple[str, str, str]] = []
         self.db = db
 
     # -- search (satisfy interface; pagewatcher does not keyword-search) --
@@ -128,6 +130,7 @@ class PageWatcherAdapter(SourceAdapter):
         if not self.db:
             raise SourceError("pagewatcher: db not provided to adapter")
 
+        self._changed = []
         results: list[Listing] = []
         errors: list[str] = []
 
@@ -152,6 +155,12 @@ class PageWatcherAdapter(SourceAdapter):
 
         return results
 
+    def after_store(self) -> None:
+        """Save the new page states only now: a run that dies earlier reports the change again."""
+        for state in self._changed:
+            self.db.upsert_pagewatcher_state(*state)
+        self._changed = []
+
     # -- per-URL watching ---------------------------------------------------
 
     def watch_one(
@@ -170,18 +179,18 @@ class PageWatcherAdapter(SourceAdapter):
         stored = self.db.get_pagewatcher_state(url)
         if stored and stored[0] == current_hash:
             return None
-        self.db.upsert_pagewatcher_state(url, current_hash, text)
-        if not stored:
-            return None  # first visit: this is the baseline
-        last_hash, last_text = stored
-        if not last_hash.startswith(_HASH_VERSION):
-            self.log(f"watch {name}: text extraction changed, baseline reset", "info")
+        if not stored or not stored[0].startswith(_HASH_VERSION):
+            # First visit, or the text extraction changed: this is the baseline.
+            self.db.upsert_pagewatcher_state(url, current_hash, text)
+            if stored:
+                self.log(f"watch {name}: text extraction changed, baseline reset", "info")
             return None
+        self._changed.append((url, current_hash, text))
         return Listing(
             title=f"Page changed: {name}",
             company=name,
             url=url,
-            description=self._compute_diff(last_text, text),
+            description=self._compute_diff(stored[1], text),
             kind="page_change",
         )
 

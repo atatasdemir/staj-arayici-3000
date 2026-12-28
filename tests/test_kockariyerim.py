@@ -206,3 +206,11 @@ def test_search_detail_failure_keeps_card():
     beko = next(item for item in listings if item.company == "Beko")
     assert beko.description == "" and beko.deadline is None
     assert any("detail failed" in msg for _, msg in logs)
+
+
+def test_job_count_without_cards_means_the_page_changed():
+    html = '<span id="totalJobAdCount">40</span>'
+    handler, _seen = _site(staj_html=EMPTY_HTML, full_pages=(html,))
+    adapter, _logs = _adapter(handler)
+    with pytest.raises(SourceError, match="says 40 job"):
+        adapter.search([], [])

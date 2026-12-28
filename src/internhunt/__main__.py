@@ -131,7 +131,7 @@ def cmd_logs_clear(args: argparse.Namespace) -> int:
 
 def cmd_scrape(args: argparse.Namespace) -> int:
     from internhunt.config import load_config
-    from internhunt.scrape import run_scrape
+    from internhunt.scrape import ScrapeConflict, run_scrape
 
     cfg = load_config()
     try:
@@ -144,6 +144,9 @@ def cmd_scrape(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    except ScrapeConflict as exc:
+        print(f"nothing to do: run #{exc.run_id} is still going")
+        return 0
 
     for source in run["sources"]:
         line = f"  {source['source']}: {source['status']}"

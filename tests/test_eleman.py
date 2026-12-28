@@ -313,3 +313,21 @@ def test_intern_word_is_an_internship_signal(title):
     from internhunt.sources.eleman import has_internship_signal
 
     assert has_internship_signal(title)
+
+
+def test_blocked_site_fails_the_source():
+    adapter = ElemanAdapter(_make_http(lambda request: httpx.Response(403)))
+    with pytest.raises(SourceError, match="every search failed"):
+        adapter.search(["staj"], ["İstanbul"])
+
+
+def test_one_failed_search_is_reported_and_expires_nothing():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(403 if len(calls) == 1 else 200, text="")
+
+    adapter = ElemanAdapter(_make_http(handler))
+    assert adapter.search(["staj"], ["İstanbul"]) == []
+    assert adapter.skip_expiry and "1 of 2 searches failed" in adapter.problems[0]

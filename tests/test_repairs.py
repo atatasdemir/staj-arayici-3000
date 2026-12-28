@@ -1,0 +1,81 @@
+"""One-time repairs of rows stored by earlier versions (repairs.py)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from internhunt.db import Database
+from internhunt.text import strip_job_page_suffix
+
+SUFFIX = " - Arch of Sigma — Türkiye İş İlanları"
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Database:
+    database = Database(tmp_path / "r.db")
+    database.init()
+    return database
+
+
+def _rerun(db: Database) -> None:
+    with db.connection() as conn:
+        conn.execute("PRAGMA user_version = 0")
+    db.init()
+
+
+def _add(db: Database, title: str, **fields) -> int:
+    base = {"company": "Arch of Sigma", "location": "İstanbul", "sources": ["linkedin"]}
+    return db.insert_listing({**base, "title": title, **fields})
+
+
+@pytest.mark.parametrize(
+    ("title", "company", "expected"),
+    [
+        ("Tasarım Stajyeri" + SUFFIX, "Arch of Sigma", "Tasarım Stajyeri"),
+        ("Intern - Service - A - B — Kocaeli İş İlanları", "A - B", "Intern - Service"),
+        ("Intern - Service - ACME — Kocaeli İş İlanları", "", "Intern - Service"),
+        ("Yaz Stajı 2027 - Makine", "ACME", "Yaz Stajı 2027 - Makine"),
+    ],
+)
+def test_strip_job_page_suffix(title, company, expected):
+    assert strip_job_page_suffix(title, company) == expected
+
+
+def test_page_titles_are_cleaned_and_keep_matching(db):
+    listing_id = _add(db, "R&amp;D Stajyeri" + SUFFIX)
+    _rerun(db)
+    assert db.get_listing(listing_id)["title"] == "R&D Stajyeri"
+    assert db.get_listing_by_dedupe("Arch of Sigma", "R&D Stajyeri", "İstanbul")["id"] == listing_id
+
+
+def test_a_stored_twin_is_merged(db):
+    long_id = _add(db, "Tasarım Stajyeri" + SUFFIX, url="https://a/1", description="metin")
+    clean_id = _add(db, "Tasarım Stajyeri", url="https://a/2", status="expired")
+    _rerun(db)
+    [row] = db.list_listings()
+    assert (row["id"], row["title"], row["description"]) == (clean_id, "Tasarım Stajyeri", "metin")
+    assert row["status"] == "new" and long_id != clean_id
+
+
+def test_the_copy_the_user_worked_with_survives(db):
+    long_id = _add(db, "Tasarım Stajyeri" + SUFFIX, status="applied", notes="mülakat")
+    _add(db, "Tasarım Stajyeri", description="metin")
+    _rerun(db)
+    [row] = db.list_listings()
+    assert (row["id"], row["title"]) == (long_id, "Tasarım Stajyeri")
+    assert (row["status"], row["notes"], row["description"]) == ("applied", "mülakat", "metin")
+
+
+def test_two_copies_the_user_worked_with_are_left_alone(db):
+    _add(db, "Tasarım Stajyeri" + SUFFIX, starred=True)
+    _add(db, "Tasarım Stajyeri", status="saved")
+    _rerun(db)
+    assert len(db.list_listings()) == 2
+
+
+def test_repairs_run_once(db):
+    listing_id = _add(db, "Tasarım Stajyeri" + SUFFIX)
+    db.init()  # a new database starts with every repair marked as done
+    assert db.get_listing(listing_id)["title"].endswith("İş İlanları")

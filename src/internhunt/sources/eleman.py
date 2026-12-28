@@ -262,6 +262,8 @@ class ElemanAdapter(SourceAdapter):
         cities = [c for c in locations if c and c.strip()]
         seen_urls: set[str] = set()
         out: list[Listing] = []
+        failures: list[str] = []
+        self.skip_expiry = False
         raw_total = 0
         dropped_signal = 0
         dropped_city = 0
@@ -271,6 +273,7 @@ class ElemanAdapter(SourceAdapter):
             try:
                 resp = self.http.get(url)
             except SourceError as exc:
+                failures.append(f"{query}: {exc}")
                 self.log(f"search failed for {query!r}: {exc}", "warning")
                 continue
             cards = parse_cards(resp.text)
@@ -305,6 +308,7 @@ class ElemanAdapter(SourceAdapter):
                     detail = self.http.get(card.url)
                     listing = parse_detail(detail.text, str(detail.url))
                 except SourceError as exc:
+                    self.skip_expiry = True
                     self.log(f"detail fetch failed: {card.url} ({exc})", "warning")
                     continue
                 if listing is None:
@@ -321,6 +325,15 @@ class ElemanAdapter(SourceAdapter):
                     dropped_city += 1
                     continue
                 out.append(listing)
+
+        if len(failures) == len(queries):
+            raise SourceError(f"every search failed - {failures[0]}")
+        if failures:
+            self.skip_expiry = True
+            self.report_problem(f"eleman: {len(failures)} of {len(queries)} searches failed")
+        elif not raw_total:
+            self.skip_expiry = True
+            self.report_problem("eleman: no cards on any results page - the page may have changed")
 
         if dropped_signal:
             self.log(

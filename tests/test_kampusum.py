@@ -208,7 +208,7 @@ def test_adapter_skips_listings_outside_configured_cities():
 
 
 def test_adapter_keeps_listing_when_keyword_misses():
-    """Dedicated staj page: keyword misses are logged, not dropped."""
+    """Dedicated staj page: keywords never drop a listing."""
     detail = _detail_html(country="TR")
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -226,5 +226,28 @@ def test_adapter_keeps_listing_when_keyword_misses():
     listings = adapter.search(["quantum computing"], [])
 
     assert len(listings) == 1
-    assert any("keyword filter dropped all" in m for _, m in logs)
 
+
+@pytest.mark.parametrize(
+    ("html", "problem"),
+    [
+        ('<span id="total-count">0</span> ilan bulundu', ""),
+        ('<span id="total-count">4</span> ilan bulundu', "the page says 4"),
+        ("<html>blocked</html>", "no listing count"),
+    ],
+)
+def test_empty_list_is_only_trusted_when_the_site_says_so(html, problem):
+    adapter = KampusumAdapter(_make_http(lambda request: httpx.Response(200, text=html)))
+    assert adapter.search([], []) == []
+    assert adapter.skip_expiry is bool(problem)
+    assert problem in "".join(adapter.problems)
+
+
+def test_failed_detail_page_expires_nothing():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == LISTING_URL:
+            return httpx.Response(200, text=LIST_PAGE_HTML)
+        return httpx.Response(403)
+
+    adapter = KampusumAdapter(_make_http(handler))
+    assert adapter.search([], []) == [] and adapter.skip_expiry

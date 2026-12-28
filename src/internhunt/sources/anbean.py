@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from functools import partial
 from urllib.parse import urljoin
 
-from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError, keyword_hit
+from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError
 from internhunt.sources.parsing import clean_text, html_to_text
 
 BASE_URL = "https://anbeankampus.co"
@@ -292,6 +292,7 @@ class AnbeanAdapter(SourceAdapter):
                     # No such page = normal end of the paginated list.
                     self.log(f"anbean: end of pagination at page {page}", "info")
                 else:
+                    self.skip_expiry = True
                     self.log(
                         f"anbean: page {page} fetch failed, stopping pagination: {exc}",
                         "warning",
@@ -311,21 +312,21 @@ class AnbeanAdapter(SourceAdapter):
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         # Anbean exposes no server-side keyword/location filters (no documented
-        # query params beyond ?page=N); every page of the internship list is
-        # fetched, then filtering happens client-side.
-        _ = locations
+        # query params beyond ?page=N), and every item is an internship already:
+        # all open ones are kept, and the relevance score judges them.
+        _ = keywords, locations
+        self.skip_expiry = False
         merged = self._fetch_cards()
         cards = list(merged.values())
         self.log(f"anbean: {len(cards)} raw card(s) parsed from the internship list", "info")
         if not cards:
-            self.log(
+            self.skip_expiry = True
+            self.report_problem(
                 "anbean: no cards parsed from listing page - page structure "
-                "changed, empty, or the response is blocked",
-                "warning",
+                "changed, empty, or the response is blocked"
             )
             return []
 
-        needles = [k.casefold() for k in keywords if k.strip()]
         open_cards = [card for card in cards if not card.closed]
         skipped_closed = len(cards) - len(open_cards)
         live_cards = [card for card in open_cards if not is_past_deadline(card.deadline)]
@@ -345,23 +346,8 @@ class AnbeanAdapter(SourceAdapter):
             )
             return []
 
-        matched = [
-            card
-            for card in live_cards
-            if keyword_hit(needles, f"{card.title} {card.snippet}")
-        ]
-        if needles and not matched:
-            # /ilanlar/staj-ilanlari/ only contains internships already, so a
-            # keyword miss must not hide every open listing.
-            self.log(
-                f"anbean: keyword filter dropped all {len(live_cards)} open "
-                "listing(s); keeping them (dedicated staj category page)",
-                "warning",
-            )
-            matched = live_cards
-
         out: list[Listing] = []
-        for card in matched:
+        for card in live_cards:
             try:
                 detail_resp = self.http.get(card.url)
                 listing = parse_detail(detail_resp.text, str(detail_resp.url))
@@ -390,10 +376,9 @@ class AnbeanAdapter(SourceAdapter):
             out.append(listing)
 
         self.log(
-            f"anbean: {len(out)} listing(s) kept of {len(cards)} raw card(s) "
-            f"({len(matched)} after keyword filter)",
+            f"anbean: {len(out)} listing(s) kept of {len(cards)} raw card(s)",
             "info",
         )
         if not out:
-            self.log("anbean: 0 listings after keyword/deadline filtering", "warning")
+            self.log("anbean: 0 listings after deadline filtering", "warning")
         return out

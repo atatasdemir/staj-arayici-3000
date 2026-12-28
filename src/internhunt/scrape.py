@@ -26,6 +26,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -77,6 +78,9 @@ def upsert_listing(db: Database, item: Listing, source: str) -> int:
     values never blank out known data), `sources`/`source_urls` merge, and an
     `expired` listing seen again revives to `new`. `first_seen`, `notes`,
     `starred` and workflow statuses are never touched.
+
+    A page change is news every time: it gets a new `first_seen`, and comes back
+    as `new` even if the previous change of that page was dismissed.
     """
     now = utcnow()
     scraped = asdict(item)
@@ -108,6 +112,10 @@ def upsert_listing(db: Database, item: Listing, source: str) -> int:
             "last_seen": now,
             "status": "new" if row["status"] == "expired" else row["status"],
         }
+        if row["kind"] == "page_change":
+            fields["first_seen"] = now
+            if row["status"] in ("ignored", "rejected"):
+                fields["status"] = "new"
         try:
             _update_listing_row(conn, row["id"], fields)
         except sqlite3.IntegrityError:
@@ -136,20 +144,26 @@ def expire_missing(
     missing: if one of their sources failed or was skipped, we simply do not
     know whether they are still there. A source that never reads its full list
     (LinkedIn) is judged by time instead: `unseen_cutoffs` maps it to a
-    timestamp, and listings last seen before that count as missing there.
+    timestamp, and listings last seen before that count as missing there, unless
+    their deadline is still ahead.
     """
     cutoffs = unseen_cutoffs or {}
     if not successful_sources and not cutoffs:
         return 0
 
-    def missing_from(source: str, last_seen: str) -> bool:
-        return source in successful_sources or last_seen < cutoffs.get(source, "")
+    today = datetime.now(timezone.utc).date().isoformat()
+
+    def missing_from(source: str, row: sqlite3.Row) -> bool:
+        if source in successful_sources:
+            return True
+        still_open = (row["deadline"] or "") >= today
+        return row["last_seen"] < cutoffs.get(source, "") and not still_open
 
     with db.connection() as conn:
         # Lock first: a status the user sets meanwhile must not be overwritten.
         conn.execute("BEGIN IMMEDIATE")
         candidates = conn.execute(
-            "SELECT id, sources, last_seen FROM listings "
+            "SELECT id, sources, last_seen, deadline FROM listings "
             "WHERE kind = 'listing' AND last_seen < ? AND status = ? AND starred = 0",
             (run_started, EXPIRABLE_STATUS),
         ).fetchall()
@@ -158,7 +172,7 @@ def expire_missing(
             for row in candidates
             if row["id"] not in seen_ids
             and (listing_sources := set(json.loads(row["sources"] or "[]")))
-            and all(missing_from(source, row["last_seen"]) for source in listing_sources)
+            and all(missing_from(source, row) for source in listing_sources)
         ]
         conn.executemany("UPDATE listings SET status = 'expired' WHERE id = ?", missing)
     return len(missing)
@@ -176,6 +190,7 @@ class _SourceOutcome:
     error: str = ""
     skip_expiry: bool = False
     problems: tuple[str, ...] = ()
+    after_store: Callable[[], None] | None = None
 
 
 def _describe(exc: Exception) -> str:
@@ -191,7 +206,8 @@ def _adapter_options(source_id: str, adapter_cls: type, cfg: Config, db: Databas
     options: dict = {
         "youthside": {"slugs": cfg.youthside_slugs},
         "pagewatcher": {"watchers": cfg.watchers, "db": db},
-        "linkedin": {"settings": cfg.linkedin, "db": db},
+        "linkedin": {"settings": cfg.linkedin, "db": db, "rules": cfg.relevance},
+        "youthall": {"rules": cfg.relevance},
         "kariyernet": {"settings": cfg.kariyernet, "db": db},
         "kockariyerim": {"companies": cfg.kockariyerim_companies},
         "hirex": {"orgs": cfg.hirex_orgs},
@@ -227,6 +243,7 @@ def _fetch_source(
             listings,
             skip_expiry=getattr(adapter, "skip_expiry", False),
             problems=tuple(getattr(adapter, "problems", ())),
+            after_store=getattr(adapter, "after_store", None),
         )
     except Exception as exc:  # isolation: one bad source never kills the run
         return _SourceOutcome(source_id, error=_describe(exc))
@@ -248,6 +265,8 @@ def run_scrape(
     `sources=None` uses the enabled sources from config; an explicit list
     overrides config enablement (CLI `--source`). `run_id` reuses a run row
     the web server already created (so the UI knows the id up front).
+    Raises ScrapeConflict when another run is still going: two at once would
+    ask LinkedIn and Kariyer.net twice.
     """
     db = Database(cfg.db_path)
     db.init()
@@ -269,6 +288,10 @@ def _select_targets(cfg: Config, sources: list[str] | None) -> list[str]:
 def _open_run(db: Database, run_id: int | None, triggered_by: str) -> tuple[int, str]:
     """(id, started_at) of a new run row, or of the given one if it is still running."""
     if run_id is None:
+        fail_stale_runs(db)
+        running = db.get_running_run()
+        if running is not None:
+            raise ScrapeConflict(int(running["id"]))
         started_at = utcnow()
         return db.insert_scrape_run(triggered_by, "running", started_at), started_at
     existing = db.get_scrape_run(run_id)
@@ -387,6 +410,8 @@ class _ScrapeRun:
                     self.seen_ids.add(listing_id)
                     by_source = self.found_by.setdefault(listing_id, {})
                     by_source.setdefault(source_id, []).append(item)
+                if outcome.after_store is not None:
+                    outcome.after_store()
             except Exception as exc:
                 error = _describe(exc)
         if error:

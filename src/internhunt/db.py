@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Sequence
 
+from internhunt.repairs import run_repairs
 from internhunt.text import fold
 
 # Folded country-level locations; see _in_city().
@@ -293,6 +294,7 @@ class Database:
         existed = self.db_path.exists()
         with self.connection() as conn:
             conn.executescript(SCHEMA)
+            run_repairs(conn)
         return not existed
 
     def upsert_pagewatcher_state(self, url: str, last_hash: str, last_text: str) -> None:
@@ -604,32 +606,47 @@ class Database:
     def delete_scrape_runs(self, keep_latest: int = 0) -> int:
         """Delete scrape history, keeping the latest N completed runs.
 
-        Never deletes actively running runs. Returns the number of runs deleted.
+        Never deletes actively running runs, or the one run that says when the
+        last full scrape was: without it the app would not catch up at startup.
+        Returns the number of runs deleted.
         """
         with self.connection() as conn:
+            last_full = self._last_completed_run(conn, 2) or self._last_completed_run(conn, 1)
             cursor = conn.execute(
                 "DELETE FROM scrape_runs WHERE id IN ("
                 "SELECT id FROM scrape_runs WHERE status <> 'running' "
-                "ORDER BY id DESC LIMIT -1 OFFSET ?)",
-                (max(keep_latest, 0),),
+                "ORDER BY id DESC LIMIT -1 OFFSET ?) AND id <> ?",
+                (max(keep_latest, 0), last_full["id"] if last_full else 0),
             )
             return cursor.rowcount
 
     def last_successful_scrape(self) -> str | None:
         """finished_at of the newest run where every source worked (UI display)."""
-        return self._last_finished("success")
-
-    def last_completed_scrape(self) -> str | None:
-        """finished_at of the newest run where at least one source worked (drives catch-up)."""
-        return self._last_finished("success", "partial")
-
-    def _last_finished(self, *statuses: str) -> str | None:
-        marks = ", ".join("?" * len(statuses))
         with self.connection() as conn:
-            row = conn.execute(
-                "SELECT finished_at FROM scrape_runs "
-                f"WHERE status IN ({marks}) AND finished_at IS NOT NULL "
-                "ORDER BY finished_at DESC LIMIT 1",
-                statuses,
-            ).fetchone()
+            row = self._last_completed_run(conn, 0, ("success",))
         return row["finished_at"] if row else None
+
+    def last_completed_scrape(self, min_sources: int = 0) -> str | None:
+        """finished_at of the newest run where at least one source worked (drives catch-up).
+
+        `min_sources` leaves out runs of fewer sources, like `scrape --source hirex`.
+        """
+        with self.connection() as conn:
+            row = self._last_completed_run(conn, min_sources)
+        return row["finished_at"] if row else None
+
+    @staticmethod
+    def _last_completed_run(
+        conn: sqlite3.Connection,
+        min_sources: int,
+        statuses: tuple[str, ...] = ("success", "partial"),
+    ) -> sqlite3.Row | None:
+        marks = ", ".join("?" * len(statuses))
+        return conn.execute(
+            "SELECT id, finished_at FROM scrape_runs "
+            f"WHERE status IN ({marks}) AND finished_at IS NOT NULL "
+            "AND (SELECT COUNT(*) FROM scrape_sources "
+            "     WHERE run_id = scrape_runs.id AND status <> 'skipped') >= ? "
+            "ORDER BY finished_at DESC LIMIT 1",
+            (*statuses, min_sources),
+        ).fetchone()
