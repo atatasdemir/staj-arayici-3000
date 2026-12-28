@@ -332,6 +332,13 @@ def _score(title: str, description: str, rules: RelevanceRules) -> tuple[int, tu
     return total, tuple(reasons)
 
 
+def can_be_relevant(title: str, rules: RelevanceRules) -> bool:
+    """False when no description could lift this title over the threshold."""
+    if not rules.enabled:
+        return True
+    return score(title, rules=rules).score + DESCRIPTION_CAP >= rules.threshold
+
+
 def annotate(listing: dict, rules: RelevanceRules) -> dict:
     """Add ``relevance``, ``relevance_reasons`` and ``relevant`` to a listing dict."""
     if listing.get("kind") == "page_change":

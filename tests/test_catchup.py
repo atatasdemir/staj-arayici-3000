@@ -68,7 +68,14 @@ def fake_liveness(monkeypatch):
 
 
 def add_success(db: Database, finished_at: str) -> int:
-    return db.insert_scrape_run("manual", "success", finished_at, finished_at)
+    return add_finished(db, "success", finished_at)
+
+
+def add_finished(db: Database, status: str, finished_at: str, sources=("youthall",)) -> int:
+    run_id = db.insert_scrape_run("manual", status, finished_at, finished_at)
+    for source in sources:
+        db.insert_scrape_source(run_id, source, "success")
+    return run_id
 
 
 def add_running(db: Database, pid: int | None, started_at: str | None = None) -> int:
@@ -105,7 +112,7 @@ def test_catchup_skipped_when_last_success_is_recent(cfg, db, spawned):
 def test_catchup_counts_a_partial_run(cfg, db, spawned):
     """One source that always fails must not cause a full scrape on every start."""
     add_success(db, ago(hours=72))
-    db.insert_scrape_run("startup", "partial", ago(hours=5), ago(hours=5))
+    add_finished(db, "partial", ago(hours=5))
     with TestClient(create_app(cfg)):
         pass
     assert spawned == []
@@ -117,6 +124,38 @@ def test_catchup_ignores_a_run_where_nothing_worked(cfg, db, spawned):
     with TestClient(create_app(cfg)):
         pass
     assert len(spawned) == 1
+
+
+def test_catchup_ignores_a_run_of_one_source_when_more_are_enabled(cfg, db, spawned):
+    cfg = replace(cfg, sources={"youthall": True, "hirex": True})
+    add_finished(db, "success", ago(hours=72), sources=("youthall", "hirex"))
+    add_finished(db, "success", ago(hours=1), sources=("hirex",))
+    with TestClient(create_app(cfg)):
+        pass
+    assert len(spawned) == 1
+
+
+def test_clearing_the_history_does_not_switch_catchup_off(cfg, db, spawned):
+    full = add_finished(db, "partial", ago(hours=72), sources=("youthall", "hirex"))
+    add_finished(db, "success", ago(hours=60), sources=("hirex",))
+    assert db.delete_scrape_runs() == 1
+    assert [run["id"] for run in db.list_scrape_runs()] == [full]
+    with TestClient(create_app(cfg)):
+        pass
+    assert len(spawned) == 1
+
+
+def test_a_second_scrape_does_not_start_beside_a_live_one(cfg, db, monkeypatch, capsys):
+    run_id = add_running(db, LIVE_PID)
+    with pytest.raises(scrape_module.ScrapeConflict):
+        run_scrape(cfg, triggered_by="scheduled")
+    assert len(db.list_scrape_runs()) == 1
+
+    from internhunt import __main__ as cli
+
+    monkeypatch.setattr("internhunt.config.load_config", lambda: cfg)
+    assert cli.cmd_scrape(cli.build_parser().parse_args(["scrape"])) == 0
+    assert f"run #{run_id} is still going" in capsys.readouterr().out
 
 
 def test_catchup_skipped_while_a_live_run_exists(cfg, db, spawned):

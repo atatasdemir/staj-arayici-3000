@@ -235,7 +235,6 @@ def test_adapter_keeps_open_listings_when_keyword_misses():
     listings = adapter.search(["quantum computing"], [])
 
     assert len(listings) == 1
-    assert any("keyword filter dropped all" in m for _, m in logs)
 
 
 def test_adapter_all_closed_returns_empty_with_clear_log():
@@ -259,3 +258,19 @@ def test_adapter_all_closed_returns_empty_with_clear_log():
     assert any("closed or past their deadline" in m for _, m in logs)
     assert any("raw card(s) parsed" in m for _, m in logs)
 
+
+def test_unreadable_list_page_is_reported_and_expires_nothing():
+    adapter = AnbeanAdapter(_make_http(lambda request: httpx.Response(200, text="<html></html>")))
+    assert adapter.search(["staj"], []) == []
+    assert adapter.skip_expiry and "no cards parsed" in adapter.problems[0]
+
+
+def test_failed_later_page_expires_nothing():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "?page=" in str(request.url):
+            return httpx.Response(403)
+        return httpx.Response(200, text=OPEN_CARD_HTML if str(request.url) == LISTING_URL else DETAIL_HTML)
+
+    adapter = AnbeanAdapter(_make_http(handler))
+    assert len(adapter.search(["staj"], [])) == 1
+    assert adapter.skip_expiry

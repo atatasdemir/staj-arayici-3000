@@ -287,3 +287,21 @@ def test_adapter_search_fetch_failure_is_isolated():
     listings = adapter.search(["staj"], ["Kocaeli"])
     assert len(listings) == 6
     assert any("failed to fetch" in m for _lvl, m in logs)
+
+
+def test_company_page_without_openings_is_not_a_failure():
+    html = SEARCH_HTML.replace("/ilanlar/", "/x/")
+    assert parse_search_cards(html) == [] and page_company(html)
+    adapter = YouthsideAdapter(
+        _make_http(lambda request: httpx.Response(200, text=html)), slugs=["anadolu-isuzu"]
+    )
+    assert adapter.search([], []) == []
+    assert adapter.skip_expiry
+
+
+def test_page_without_cards_or_company_still_fails():
+    adapter = YouthsideAdapter(
+        _make_http(lambda request: httpx.Response(200, text="<html></html>")), slugs=["x"]
+    )
+    with pytest.raises(SourceError):
+        adapter.search([], [])

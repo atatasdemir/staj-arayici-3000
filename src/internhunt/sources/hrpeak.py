@@ -55,10 +55,14 @@ def site_company(site: str) -> str:
 
 
 def parse_jobs(html: str, page_url: str) -> list[dict] | None:
-    """Rows of the jobs table; None when neither the table nor job links exist."""
+    """Rows of the jobs table; None when neither the table nor job links exist.
+
+    Raises SourceError when there are job links but no readable row.
+    """
     soup = BeautifulSoup(html, "html.parser")
     table = soup.select_one("table#C_G")
-    if table is None and not soup.select('a[href$=".job"]'):
+    has_links = bool(soup.select('a[href$=".job"]'))
+    if table is None and not has_links:
         return None
     rows: list[dict] = []
     for row in soup.select("table#C_G tr.GR, table#C_G tr.GAR"):
@@ -75,6 +79,8 @@ def parse_jobs(html: str, page_url: str) -> list[dict] | None:
                 "url": urljoin(page_url, link["href"]),
             }
         )
+    if has_links and not rows:
+        raise SourceError("job links on /jobs but no readable row - page structure changed")
     return rows
 
 
@@ -123,11 +129,11 @@ class HRPeakAdapter(SourceAdapter):
             name = urlparse(site).hostname or site
             try:
                 response = self.http.get(jobs_url(site))
+                rows = parse_jobs(response.text, str(response.url))
             except SourceError as exc:
                 failures.append(f"{name}: {exc}")
-                self.log(f"hrpeak/{name}: {exc}", "warning")
+                self.report_problem(f"hrpeak/{name}: {exc}")
                 continue
-            rows = parse_jobs(response.text, str(response.url))
             if rows is None:
                 self.skip_expiry = True
                 self.log(

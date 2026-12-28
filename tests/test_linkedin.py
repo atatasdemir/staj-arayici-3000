@@ -8,8 +8,10 @@ import httpx
 import pytest
 
 from internhunt.import_url import ImportURLError, fetch_listing_from_url
+from internhunt.relevance import RelevanceRules
 from internhunt.sources.base import HttpClient, SourceError
 from internhunt.sources.linkedin import (
+    MAX_DETAILS_PER_RUN,
     LinkedInAdapter,
     build_location_param,
     has_internship_signal,
@@ -771,3 +773,59 @@ def test_slow_url_import_does_not_freeze_other_requests(app, monkeypatch):
     health, imported = asyncio.run(scenario())
     assert health.status_code == 200
     assert "slow site" in imported.text
+
+
+def _cards_page(cards: list[tuple[str, str]]) -> str:
+    return "".join(
+        '<div class="base-card base-search-card">'
+        f'<a href="https://www.linkedin.com/jobs/view/{slug}-90000000{i}"></a>'
+        f'<h3 class="base-search-card__title">{title}</h3>'
+        '<h4 class="base-search-card__subtitle">ACME</h4>'
+        '<span class="job-search-card__location">İstanbul, Türkiye</span>'
+        '<time datetime="2026-12-20"></time></div>'
+        for i, (slug, title) in enumerate(cards)
+    )
+
+
+def _ranked_adapter(cards, detail_html=DETAIL_HTML):
+    opened: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/jobs/search":
+            return httpx.Response(200, text=_cards_page(cards))
+        opened.append(request.url.path.split("/")[3].rsplit("-", 1)[0])
+        return httpx.Response(200, text=detail_html)
+
+    return LinkedInAdapter(_make_http(handler), rules=RelevanceRules()), opened
+
+
+def test_only_the_most_relevant_detail_pages_are_opened():
+    cards = [("soft", "Yazılım Stajyeri"), ("plain", "Stajyer")]
+    cards += [(f"kalite{i}", f"Kalite Stajyeri {i}") for i in range(MAX_DETAILS_PER_RUN - 1)]
+    cards.append(("makine", "Makine Stajyeri"))
+    adapter, opened = _ranked_adapter(cards)
+    listings = adapter.search(["staj"], ["İstanbul"])
+    assert opened[0] == "makine" and len(opened) == MAX_DETAILS_PER_RUN
+    assert "soft" not in opened and "plain" not in opened
+    assert len(listings) == len(cards)  # the others are stored from their card
+
+
+def test_card_title_and_date_win_over_the_detail_page():
+    page = (
+        '<meta property="og:title" content="Makine Stajyeri - ACME — Türkiye İş İlanları">'
+        '<time datetime="2026-01-01"></time>'
+        '<div class="show-more-less-html__markup">Metin</div>'
+    )
+    adapter, _opened = _ranked_adapter([("makine", "Makine Stajyeri")], page)
+    [listing] = adapter.search(["staj"], ["İstanbul"])
+    assert (listing.title, listing.posted_date) == ("Makine Stajyeri", "2026-12-20")
+    assert (listing.location, listing.description) == ("İstanbul, Türkiye", "Metin")
+
+
+def test_detail_title_from_h1_or_page_title():
+    body = '<div class="show-more-less-html__markup">Metin</div>'
+    url = "https://www.linkedin.com/jobs/view/x-900000001/"
+    h1 = '<h1 class="top-card-layout__title">Makine Stajyeri</h1>'
+    og = '<meta property="og:title" content="Makine Stajyeri - ACME — Türkiye İş İlanları">'
+    assert parse_detail(h1 + og + body, url).title == "Makine Stajyeri"
+    assert parse_detail(og + body, url).title == "Makine Stajyeri"

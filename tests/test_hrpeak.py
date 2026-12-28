@@ -136,3 +136,9 @@ def test_search_all_sites_failing_raises():
     adapter, _logs = _adapter({})
     with pytest.raises(SourceError, match="every site failed"):
         adapter.search([], [])
+
+
+def test_job_links_without_readable_rows_mean_the_page_changed():
+    html = '<table id="C_G"><tr class="NEW"><td><a href="/x/1.job">Stajyer</a></td></tr></table>'
+    with pytest.raises(SourceError, match="structure changed"):
+        parse_jobs(html, "https://kariyer.example.com/jobs")

@@ -380,12 +380,12 @@ def test_api_clear_scrape_logs(client):
     response = client.post("/api/scrape/logs/clear")
     assert response.status_code == 200
     data = response.json()
-    assert data["deleted"] == 2
+    assert data["deleted"] == 1
     assert data["keep"] == 0
 
-    # Verify runs were deleted
+    # The last completed run stays: startup catch-up needs its time.
     remaining = db.list_scrape_runs()
-    assert len(remaining) == 0
+    assert [run["status"] in ("success", "partial") for run in remaining] == [True]
 
 
 def test_api_clear_scrape_logs_keep_latest(client):
@@ -422,9 +422,8 @@ def test_htmx_clear_logs_returns_panel(client):
     assert response.status_code == 200
     # Returns the panel fragment (not full page)
     assert "scrape-panel" in response.text
-    assert "Henüz çalışma yok" in response.text  # runs cleared
-    remaining = db.list_scrape_runs()
-    assert len(remaining) == 0
+    assert "2 çalışma silindi" in response.text
+    assert len(db.list_scrape_runs()) == 1  # the last full run
 
 # ------------------------------------------- description rendering and layout
 

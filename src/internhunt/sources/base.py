@@ -48,19 +48,6 @@ class HttpStatusError(SourceError):
         self.status_code = status_code
 
 
-def keyword_hit(needles: list[str], text: str) -> bool:
-    """Advisory keyword match: True when no filter is set or a needle matches.
-
-    Used by adapters that read a *dedicated* category page (all items are
-    already internships), where a hard keyword match would hide legitimate
-    listings whose title simply does not repeat the search term.
-    """
-    if not needles:
-        return True
-    hay = (text or "").casefold()
-    return any(needle in hay for needle in needles)
-
-
 # Regex for each internship signal, matched against text.fold()ed text.
 # All are anchored at a word start; "intern" must also end as a word, so
 # "International", "Internal" and "Internet" do not count.
@@ -224,6 +211,9 @@ class SourceAdapter(ABC):
         """Log a warning and show it beside the source's (successful) status."""
         self.log(message, "warning")
         self.problems = (*self.problems, message)
+
+    def after_store(self) -> None:
+        """Called once the listings search() returned are safely in the database."""
 
     @abstractmethod
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:

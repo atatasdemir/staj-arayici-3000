@@ -27,7 +27,7 @@ from functools import partial
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError, keyword_hit
+from internhunt.sources.base import Listing, SourceAdapter, SourceError
 from internhunt.sources.parsing import (
     clean_text,
     find_job_posting,
@@ -38,6 +38,7 @@ from internhunt.sources.parsing import (
     posting_employment_type,
     posting_location,
 )
+from internhunt.text import fold
 
 BASE_URL = "https://kampusum.co"
 LISTING_URL = f"{BASE_URL}/staj-ilanlari"
@@ -224,59 +225,55 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     )
 
 
+# "<span id="total-count">1</span> ilan bulundu"
+_TOTAL_COUNT_RE = re.compile(r'id="total-count"[^>]*>\s*(\d+)')
+
+
 class KampusumAdapter(SourceAdapter):
     id = "kampusum"
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         # Kampusum public listing page has no documented keyword/city query params.
-        # We fetch the staj list and apply client-side keyword/location filtering.
+        # Every item on the staj list is an internship: only the city is checked
+        # here, and the relevance score judges the rest.
+        _ = keywords
+        self.skip_expiry = False
         resp = self.http.get(LISTING_URL)
         cards = parse_list_cards(resp.text)
         self.log(f"kampusum: {len(cards)} raw card(s) parsed from listing page", "info")
         if not cards:
-            self.log(
-                "kampusum: no listing cards found - page structure changed, "
-                "empty, or the response is not the staj list",
-                "warning",
-            )
+            total = _TOTAL_COUNT_RE.search(resp.text)
+            if total and int(total.group(1)) == 0:
+                self.log("kampusum: the site lists no internships right now", "info")
+                return []
+            self.skip_expiry = True
+            count = f"the page says {total.group(1)} listing(s)" if total else "no listing count either"
+            self.report_problem(f"kampusum: no listing cards could be read ({count})")
             return []
 
-        needles = [k.casefold() for k in keywords if k.strip()]
-        candidates: list[Listing] = []
+        out: list[Listing] = []
         skipped_location = 0
         for card in cards:
             try:
                 detail_resp = self.http.get(card.url)
                 listing = parse_detail(detail_resp.text, str(detail_resp.url))
             except SourceError as exc:
+                self.skip_expiry = True
                 self.log(f"detail fetch failed: {card.url} ({exc})", "warning")
                 continue
             if listing is None:
+                self.skip_expiry = True
                 self.log(f"no parseable detail content: {card.url}", "warning")
                 continue
             # City filter: a country-level or empty location cannot disprove the
             # configured cities, so it must not reject the listing.
             if locations and not is_country_level_location(listing.location):
-                loc_hay = listing.location.casefold()
-                if not any(city.casefold() in loc_hay for city in locations):
+                loc_hay = fold(listing.location)
+                if not any(fold(city) in loc_hay for city in locations):
                     skipped_location += 1
                     continue
-            candidates.append(listing)
+            out.append(listing)
 
-        out = [
-            item
-            for item in candidates
-            if keyword_hit(needles, f"{item.title} {item.description} {item.location}")
-        ]
-        if needles and candidates and not out:
-            # /staj-ilanlari is a dedicated internship category page: every item
-            # is already an internship, so a keyword miss must not hide them all.
-            self.log(
-                f"kampusum: keyword filter dropped all {len(candidates)} "
-                "listing(s); keeping them (dedicated staj category page)",
-                "warning",
-            )
-            out = candidates
         if skipped_location:
             self.log(
                 f"kampusum: skipped {skipped_location} listing(s) outside the "
@@ -285,14 +282,13 @@ class KampusumAdapter(SourceAdapter):
             )
 
         self.log(
-            f"kampusum: {len(out)} listing(s) kept "
-            f"({len(candidates)} passed location, {len(cards)} raw card(s))",
+            f"kampusum: {len(out)} listing(s) kept of {len(cards)} raw card(s)",
             "info",
         )
         if not out:
             self.log(
                 "kampusum: 0 listings after filtering - check the city list "
-                "and keyword filters in config.yaml",
+                "in config.yaml",
                 "warning",
             )
         return out

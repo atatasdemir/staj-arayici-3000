@@ -820,7 +820,10 @@ def test_pagewatcher_writes_state_and_creates_page_change_listing(cfg, tmp_path)
     assert listings2[0].kind == "page_change"
     assert "Company A" in listings2[0].title
     
-    # Verify state was updated
+    # The new state is saved only once the listing is: a run that dies in
+    # between must report the change again.
+    assert db.get_pagewatcher_state('http://example.com/careers') == state
+    adapter2.after_store()
     state2 = db.get_pagewatcher_state('http://example.com/careers')
     assert state2[0] != state[0], "hash should have changed on second run"
 
@@ -850,3 +853,44 @@ def test_pagewatcher_raises_error_when_all_urls_fail(cfg, tmp_path):
         raise AssertionError("Should have raised SourceError")
     except SourceError as e:
         assert "all 2 watched URLs failed" in str(e)
+
+
+def test_a_page_change_is_news_even_after_the_last_one_was_dismissed(db: Database):
+    change = Listing(title="Page changed: X", company="X", url="https://x.test", kind="page_change")
+    listing_id = upsert_listing(db, change, "pagewatcher")
+    with db.connection() as conn:
+        conn.execute("UPDATE listings SET status = 'ignored', notes = 'n', first_seen = ?", (OLD,))
+    change.description = "başvurular açıldı"
+    assert upsert_listing(db, change, "pagewatcher") == listing_id
+    row = db.get_listing(listing_id)
+    assert (row["status"], row["notes"], row["description"]) == ("new", "n", "başvurular açıldı")
+    assert row["first_seen"] > OLD
+
+
+def test_a_dismissed_listing_stays_dismissed(db: Database):
+    item = make_listing()
+    listing_id = upsert_listing(db, item, "youthall")
+    db.update_listing(listing_id, status="ignored")
+    upsert_listing(db, item, "youthall")
+    assert db.get_listing(listing_id)["status"] == "ignored"
+
+
+@pytest.mark.parametrize(("deadline", "status"), [("2099-01-01", "new"), ("2020-01-01", "expired")])
+def test_age_does_not_expire_a_listing_before_its_deadline(db: Database, deadline, status):
+    listing_id = _seed_listing(db, "old", sources=["linkedin"])
+    with db.connection() as conn:
+        conn.execute("UPDATE listings SET deadline = ?", (deadline,))
+    expire_missing(db, set(), set(), utcnow(), {"linkedin": utcnow()})
+    assert db.get_listing(listing_id)["status"] == status
+
+
+def test_after_store_runs_once_the_listings_are_stored(cfg, monkeypatch):
+    stored: list[int] = []
+
+    class Watcher(StubGood):
+        def after_store(self):
+            stored.append(Database(cfg.db_path).count_listings())
+
+    _patch_adapters(monkeypatch, {"youthall": Watcher})
+    run_scrape(cfg, sources=["youthall"])
+    assert stored == [1]

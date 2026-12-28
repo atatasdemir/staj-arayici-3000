@@ -78,6 +78,9 @@ def parse_org(html: str, page_url: str) -> tuple[list[dict], str]:
                 "department": card.get("data-department-name", ""),
             }
         )
+    # Every posting links to /o/<org>/<id>--<title>/.
+    if not cards and soup.select('a[href*="/o/"][href*="--"]'):
+        raise SourceError(f"hirex: job links but no readable card on {page_url} - page structure changed")
     return cards, company
 
 

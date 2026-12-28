@@ -13,15 +13,14 @@ from pathlib import Path
 import httpx
 import pytest
 
+from internhunt.relevance import RelevanceRules
 from internhunt.sources.base import HttpClient, SourceError
 from internhunt.sources.youthall import (
     MAX_PAGES,
     SEARCH_URL,
     YouthallAdapter,
-    domain_terms,
     extract_contacts,
     html_to_text,
-    is_relevant,
     match_cities,
     next_page_url,
     parse_city_map,
@@ -166,7 +165,7 @@ def test_search_composes_url_merges_details_and_applies_city_filter():
         assert "query" not in request.url.params
         assert request.url.params.get_list("type[]") == ["internship", "mt_internship"]
     assert search_requests[1].url.params.get_list("city[]") == ["1"]
-    assert len(listings) == 6  # 7 cards, minus "Sales - Marketing Intern"
+    assert len(listings) == 5  # 7 cards, minus the accounting and sales titles
 
     # Merge rules: JSON-LD wins for content, the card wins for display fields.
     top = listings[0]
@@ -197,7 +196,7 @@ def test_search_without_cities_skips_the_refetch():
     adapter, _logs = _make_adapter(counting_handler)
     listings = adapter.search(["staj"], [])
     assert search_count == 1
-    assert len(listings) == 6
+    assert len(listings) == 5
 
 
 def test_detail_failure_falls_back_to_card_data():
@@ -209,9 +208,8 @@ def test_detail_failure_falls_back_to_card_data():
     adapter, logs = _make_adapter(handler)
     listings = adapter.search(["staj"], [])
 
-    # No description could be read, so nothing is judged irrelevant by it;
-    # only the sales title is dropped.
-    assert len(listings) == 6
+    # Only the accounting and sales titles are left out.
+    assert len(listings) == 5
     top = listings[0]
     assert top.title == "Sefine Uzun Dönem Staj Programı"  # card title
     assert top.description  # card snippet becomes the description
@@ -325,8 +323,13 @@ def test_multi_word_keywords_are_never_sent_to_the_site():
     assert all("query" not in r.url.params for r in requests)
 
 
-def test_keeps_engineering_programs_and_drops_unrelated_postings():
-    handler, _requests = _site(POSTINGS)
+def test_only_titles_that_would_stay_hidden_are_left_out():
+    postings = {
+        **POSTINGS,
+        "kalite": ("Kalite Stajyeri", "Fabrikamızda görev alacak."),
+        "genel": ("Talent Nest Summer Internship 2027", "Öğrenciler başvurabilir."),
+    }
+    handler, requests = _site(postings)
     adapter, logs = _make_adapter(handler)
 
     listings = adapter.search(KEYWORDS, [])
@@ -335,71 +338,22 @@ def test_keeps_engineering_programs_and_drops_unrelated_postings():
         "Sefine Uzun Dönem Staj Programı",
         "Global Build-On Plus Internship Program",
         "Tofaş Uzun Dönem Staj Programı",
+        "Kariyere Erken Rezervasyon!",
+        "Kalite Stajyeri",
+        "Talent Nest Summer Internship 2027",
     ]
-    assert "7 raw card(s), 3 kept, 4 dropped as unrelated" in logs
+    assert "9 raw card(s), 6 kept, 3 dropped as unrelated" in logs
     assert not adapter.skip_expiry
+    # The dropped ones cost no request.
+    fetched = {r.url.path.split("/")[2] for r in requests if r.url.path != "/en/jobs/"}
+    assert fetched == {"sefine", "cimsa", "tofas", "etstur", "kalite", "genel"}
 
 
-def test_sales_and_law_titles_are_dropped_without_fetching_their_pages():
-    handler, requests = _site(POSTINGS)
+def test_disabled_relevance_filter_keeps_every_title():
+    handler, _requests = _site(POSTINGS)
     adapter, _logs = _make_adapter(handler)
-
-    adapter.search(KEYWORDS, [])
-
-    fetched = [r.url.path.split("/")[2] for r in requests if r.url.path != "/en/jobs/"]
-    assert fetched == ["sefine", "cimsa", "tofas", "etstur", "pazarlama"]
-
-
-@pytest.mark.parametrize(
-    "title, description",
-    [
-        ("Yaz Stajı", "Tüm bölümlerden öğrenciler başvurabilir."),
-        ("Summer Program", "Open to all majors and open to all disciplines."),
-        ("a Yetenek 3", "Makine Mühendisliği bölümlerinde öğrenim gören adaylar."),
-        ("MMO Akademi 2027", "Makina Mühendisleri Odası iş birliğiyle."),
-        ("Bahar Dönemi Staj Programı", "Üretim ve operasyon süreçlerini yerinde tanıma."),
-        ("Otomotiv Stajyeri", ""),
-        ("Tasarım Stajyeri", ""),
-        ("Satış Mühendisi Stajyeri", "Sahada müşteri ziyaretleri."),
-        ("Technical Sales Engineer Intern", ""),
-    ],
-)
-def test_relevant_postings(title, description):
-    assert is_relevant(title, description, domain_terms(KEYWORDS))
-
-
-@pytest.mark.parametrize(
-    "title, description",
-    [
-        # Another field by title, whatever the description says.
-        ("Sales - Marketing Intern", "Tüm bölümlerden başvurabilir."),
-        ("Otogaz Satış Stajyeri", "İşletme, İktisat veya Mühendislik bölümlerinden."),
-        ("Turizm Stajyeri", "Tüm bölümlerden başvurabilirsin."),
-        ("Legal Intern", "Join a leading engineering company."),
-        ("Hukuk Stajyeri", "Üretim sektörünün lider şirketi."),
-        # A term appears, but says nothing about the job.
-        ("Pazarlama Stajyeri", "İçerik üretimine ilgi duyman."),
-        ("Communication Intern", "Ajanslar ve tasarım ekipleriyle birlikte çalış."),
-        ("Design Intern", "We have decades of expertise in software engineering."),
-        ("Finans Stajyeri", "Tüm bölümlerle yakın çalışacaksın."),
-        # No field information at all.
-        ("Medical Affairs Intern", "Tıp veya Eczacılık öğrencisi."),
-        ("Foreign Trade Intern", "Business Administration, Economics or Logistics students."),
-    ],
-)
-def test_unrelated_postings(title, description):
-    assert not is_relevant(title, description, domain_terms(KEYWORDS))
-
-
-def test_field_terms_come_from_the_configured_keywords():
-    assert domain_terms(["makine mühendisliği stajı", "otomotiv staj"]) == {
-        "makine",
-        "muhendis",
-        "otomotiv",
-    }
-    posting = ("Uzun Dönem Staj", "Robotik laboratuvarında çalışacaksın.")
-    assert is_relevant(*posting, domain_terms(["robotik staj"]))
-    assert not is_relevant(*posting, domain_terms(["otomotiv staj"]))
+    adapter.rules = RelevanceRules(enabled=False)
+    assert len(adapter.search(KEYWORDS, [])) == len(POSTINGS)
 
 
 def test_posting_whose_description_cannot_be_read_is_kept():

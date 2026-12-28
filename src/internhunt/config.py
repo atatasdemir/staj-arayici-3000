@@ -34,7 +34,8 @@ DEFAULT_KEYWORDS: list[str] = [
     "staj",
     "otomotiv staj",
     "üretim mühendisliği staj",
-    "tasarım mühendisliği staj",
+    "yaz stajı",
+    "stajyer",
 ]
 
 DEFAULT_CITIES: list[str] = ["İstanbul", "Kocaeli", "Bursa", "İzmir", "Sakarya", "Ankara"]
@@ -119,7 +120,7 @@ class LinkedInSettings:
     search_delay_max: float = 60.0
     cooldown_hours: float = 12.0
     posted_within_days: int = 14
-    expire_unseen_days: int = 30
+    expire_unseen_days: int = 75
 
     def to_public_dict(self) -> dict:
         return {

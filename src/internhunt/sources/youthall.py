@@ -13,7 +13,8 @@ Site facts (verified live during milestone 2, fixtures in tests/fixtures/):
 - The site's own `query=` search is not usable (checked Dec 2026): multi-word
   queries such as "stajyer mühendis" return nothing, and even `query=staj`
   misses most internships. The adapter never sends one; it reads the whole
-  city-filtered list and applies the configured keywords here (`is_relevant`).
+  city-filtered list, leaving out only titles the relevance filter would hide
+  whatever their description says.
 - The filter panel on the same page carries `city[]` inputs with numeric ids
   and Turkish labels; the id map is parsed from the page, never guessed.
 - Result cards live in <div id="internshipsGrid"> as `div.jobs > a` cards.
@@ -31,7 +32,8 @@ from dataclasses import dataclass
 from html import unescape
 from urllib.parse import urljoin
 
-from internhunt.sources.base import Listing, SourceAdapter, SourceError
+from internhunt.relevance import RelevanceRules, can_be_relevant
+from internhunt.sources.base import HttpClient, Listing, SourceAdapter, SourceError
 from internhunt.sources.parsing import (
     clean_text,
     extract_contacts,
@@ -39,7 +41,6 @@ from internhunt.sources.parsing import (
     html_to_text,
     match_cities,
 )
-from internhunt.text import fold
 
 BASE_URL = "https://www.youthall.com"
 SEARCH_URL = f"{BASE_URL}/en/jobs/"
@@ -161,76 +162,6 @@ def next_page_url(html: str, page_url: str) -> str:
     return urljoin(page_url, unescape(href.group(1))) if href else ""
 
 
-# ------------------------------------------------------------------ relevance
-#
-# All patterns run on folded text (lowercase, no diacritics) and match at a word
-# start, so Turkish suffixes are covered: "muhendis" finds "mühendisliği".
-
-# Keyword words that say "internship" but nothing about the field.
-_GENERIC_KEYWORD_WORDS = (
-    "staj", "intern", "program", "student", "ogrenci", "trainee", "donem", "uzun",
-)
-# Relevant whatever the keywords are: engineering, or open to every department.
-_ENGINEERING_RE = re.compile(r"\b(?:muhendis|engineer)")
-_ALL_DEPARTMENTS_RE = re.compile(
-    r"\b(?:tum|butun) bolumler(?!le| ile)"  # not "tüm bölümlerle (çalışmak)"
-    r"|\bher bolumden"
-    r"|\b(?:from|open to) (?:all|any) (?:departments?|majors?|disciplines?)\b"
-)
-# A posting titled like this is for another field, even if it accepts engineers
-# or "all departments" - unless the title itself says engineer.
-_UNRELATED_TITLE_RE = re.compile(
-    r"\b(?:satis|sales\b|turizm|tourism\b|otel|hotel|hukuk|avukat|law\b|legal\b)"
-)
-# Keyword terms too common in other fields' descriptions ("tasarım ekipleri").
-_TITLE_ONLY_TERMS = frozenset({"tasarim"})
-# Phrases that contain a term but say nothing about the job: content creation,
-# and software companies describing themselves.
-_FALSE_FRIENDS_RE = re.compile(
-    r"\b(?:icerik|video) uretim\w*|\b(?:software|yazilim) (?:engineer|muhendis)\w*"
-)
-
-
-def _normalize(text: str) -> str:
-    return fold(text).replace("makina", "makine")  # both spellings are common
-
-
-def _mentions(terms: frozenset[str], text: str) -> bool:
-    return any(re.search(rf"\b{term}", text) for term in terms)
-
-
-def domain_terms(keywords: list[str]) -> frozenset[str]:
-    """The field words in the configured keywords, as match prefixes.
-
-    ["makine mühendisliği stajı", "otomotiv staj"] -> {"makine", "muhendis", "otomotiv"}
-    """
-    words = re.findall(r"[a-z]{4,}", _normalize(" ".join(keywords)))
-    return frozenset(
-        word[:8] for word in words if not word.startswith(_GENERIC_KEYWORD_WORDS)
-    )
-
-
-def has_unrelated_title(title: str) -> bool:
-    """True for sales/tourism/law titles that don't also say engineer."""
-    heading = _normalize(title)
-    return bool(_UNRELATED_TITLE_RE.search(heading)) and not _ENGINEERING_RE.search(heading)
-
-
-def is_relevant(title: str, description: str, terms: frozenset[str]) -> bool:
-    """Whether a posting fits the configured field or is open to every department."""
-    if has_unrelated_title(title):
-        return False
-    heading = _normalize(title)
-    if _ENGINEERING_RE.search(heading) or _mentions(terms, heading):
-        return True
-    body = _FALSE_FRIENDS_RE.sub(" ", _normalize(description))
-    return bool(
-        _ENGINEERING_RE.search(body)
-        or _ALL_DEPARTMENTS_RE.search(body)
-        or _mentions(terms - _TITLE_ONLY_TERMS, body)
-    )
-
-
 # ---------------------------------------------------------------- detail page
 
 
@@ -341,6 +272,10 @@ def _merge(card: Card, detail: DetailData) -> Listing:
 class YouthallAdapter(SourceAdapter):
     id = "youthall"
 
+    def __init__(self, http: HttpClient, log=None, rules: RelevanceRules | None = None) -> None:
+        super().__init__(http, log=log)
+        self.rules = rules or RelevanceRules()
+
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         if not keywords:
             raise SourceError("no keywords configured (config: keywords)")
@@ -357,21 +292,14 @@ class YouthallAdapter(SourceAdapter):
             )
             return []
 
-        terms = domain_terms(keywords)
         listings: list[Listing] = []
         dropped: list[str] = []
         for card in cards.values():
-            if has_unrelated_title(card.title):
-                dropped.append(card.title)  # no need to fetch its page
+            # Everything else is stored: the relevance score decides what is shown.
+            if not can_be_relevant(card.title, self.rules):
+                dropped.append(card.title)
                 continue
-            listing, description_read = self._detail_listing(card)
-            # Without the description there is nothing to judge by: keep the card.
-            if description_read and not is_relevant(
-                listing.title, f"{card.snippet}\n{listing.description}", terms
-            ):
-                dropped.append(listing.title)
-                continue
-            listings.append(listing)
+            listings.append(self._detail_listing(card))
 
         self.log(
             f"{len(cards)} raw card(s), {len(listings)} kept, "
@@ -437,8 +365,8 @@ class YouthallAdapter(SourceAdapter):
                 self.log(f"stopped after {MAX_PAGES} results pages", "warning")
         return cards
 
-    def _detail_listing(self, card: Card) -> tuple[Listing, bool]:
-        """The listing for a card, and whether its description could be read."""
+    def _detail_listing(self, card: Card) -> Listing:
+        """The listing for a card, from its detail page when that can be read."""
         try:
             response = self.http.get(card.url)
         except SourceError as exc:
@@ -446,15 +374,15 @@ class YouthallAdapter(SourceAdapter):
                 f"detail fetch failed, storing card data only: {card.url} ({exc})",
                 "warning",
             )
-            return _listing_from_card(card), False
+            return _listing_from_card(card)
         detail = parse_detail(response.text, str(response.url))
         if detail is None:
             self.log(
                 f"no JobPosting JSON-LD, storing card data only: {card.url}",
                 "warning",
             )
-            return _listing_from_card(card), False
-        return _merge(card, detail), bool(detail.description)
+            return _listing_from_card(card)
+        return _merge(card, detail)
 
 
 __all__ = [
@@ -462,11 +390,8 @@ __all__ = [
     "Card",
     "DetailData",
     "YouthallAdapter",
-    "domain_terms",
     "extract_contacts",
-    "has_unrelated_title",
     "html_to_text",
-    "is_relevant",
     "match_cities",
     "next_page_url",
     "parse_city_map",

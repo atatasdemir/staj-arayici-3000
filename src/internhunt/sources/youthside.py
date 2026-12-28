@@ -328,11 +328,14 @@ class YouthsideAdapter(SourceAdapter):
         keyword_hits = 0
         skipped_location = 0
 
+        self.skip_expiry = False
+        empty_pages = 0
         for slug in self.slugs:
             page_url = COMPANY_PAGE_URL.format(slug=slug)
             try:
                 html = self.http.get(page_url).text
             except SourceError as exc:
+                self.skip_expiry = True
                 self.log(f"failed to fetch {page_url}: {exc}", "warning")
                 continue
 
@@ -345,6 +348,13 @@ class YouthsideAdapter(SourceAdapter):
                 f"youthside/{slug}: {len(cards)} raw card(s) found before filtering",
                 "info",
             )
+            if not cards and company:
+                # The company's own page, without openings. A redesign could look
+                # the same, so nothing is expired on this evidence.
+                self.skip_expiry = True
+                empty_pages += 1
+                self.log(f"youthside/{slug}: {company} lists no open positions", "info")
+                continue
             if not cards:
                 self.log(
                     f"youthside/{slug}: no job cards parsed - page structure "
@@ -385,6 +395,8 @@ class YouthsideAdapter(SourceAdapter):
                 if listing:
                     results.append(listing)
 
+        if raw_total == 0 and empty_pages:
+            return []
         if raw_total == 0:
             raise SourceError(
                 "0 job cards parsed from every youthside page - the page "

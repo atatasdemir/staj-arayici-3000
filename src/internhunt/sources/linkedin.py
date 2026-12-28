@@ -56,6 +56,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
+from internhunt.relevance import RelevanceRules, can_be_relevant, score
 from internhunt.sources import base
 from internhunt.sources.base import HttpStatusError, Listing, SourceAdapter, SourceError
 from internhunt.sources.pacing import SearchPacer, utc_now
@@ -68,7 +69,7 @@ from internhunt.sources.parsing import (
     posting_employment_type,
     posting_location,
 )
-from internhunt.text import fold
+from internhunt.text import fold, strip_job_page_suffix
 
 BASE_URL = "https://www.linkedin.com"
 SEARCH_URL = f"{BASE_URL}/jobs/search"
@@ -76,6 +77,9 @@ SEARCH_URL = f"{BASE_URL}/jobs/search"
 # Jittered pause (min, max seconds) before every search query after the first.
 # Search is what gets rate limited, so this is well above config delay_seconds.
 SEARCH_DELAY_SECONDS: tuple[float, float] = (4.0, 8.0)
+# Detail pages opened per run, most relevant titles first. Blocks came on these
+# pages, and most used to be spent on jobs the relevance filter hides anyway.
+MAX_DETAILS_PER_RUN = 5
 # Statuses that mean "stop asking": forbidden, rate limited, LinkedIn's bot block.
 BLOCK_STATUSES: frozenset[int] = frozenset({403, 429, 999})
 
@@ -117,7 +121,7 @@ _DATE_RE = re.compile(r'<time[^>]*datetime="([^"]+)"[^>]*>', re.I)
 
 # Detail page
 _DETAIL_TITLE_RE = re.compile(
-    r'<h2[^>]*class="[^"]*top-card-layout__title[^"]*"[^>]*>(.*?)</h2>', re.S | re.I
+    r'<h([12])[^>]*class="[^"]*top-card-layout__title[^"]*"[^>]*>(.*?)</h\1>', re.S | re.I
 )
 _DETAIL_COMPANY_RE = re.compile(
     r'<a[^>]*class="[^"]*topcard__org-name-link[^"]*"[^>]*>(.*?)</a>', re.S | re.I
@@ -301,7 +305,7 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
     location_m = _DETAIL_LOCATION_RE.search(html)
     desc_m = _DETAIL_DESC_RE.search(html)
 
-    title = clean_text(title_m.group(1)) if title_m else ""
+    title = clean_text(title_m.group(2)) if title_m else ""
     company = clean_text(company_m.group(1)) if company_m else ""
     location = clean_text(location_m.group(1)) if location_m else ""
     description = html_to_text(desc_m.group(1)) if desc_m else ""
@@ -321,6 +325,7 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
             raw = clean_text(og.group(1))
             m = re.search(r"\bhiring\s+(.+?)\s+in\s+.+\s+\|\s+LinkedIn$", raw, re.I)
             title = m.group(1).strip() if m else raw.replace(" | LinkedIn", "").strip()
+            title = strip_job_page_suffix(title, company)
     if not description:
         ogd = _OG_DESC_RE.search(html)
         if ogd:
@@ -508,6 +513,7 @@ class LinkedInAdapter(SourceAdapter):
         search_delay: tuple[float, float] | None = None,
         db=None,
         settings=None,
+        rules: RelevanceRules | None = None,
         now=utc_now,
         shuffle=random.shuffle,
     ) -> None:
@@ -522,6 +528,7 @@ class LinkedInAdapter(SourceAdapter):
         # Both optional: without them every query is sent each run (tests, import).
         self.db = db
         self.settings = settings
+        self.rules = rules
         self.pacer = SearchPacer(
             self.id,
             db if settings is not None else None,
@@ -533,6 +540,8 @@ class LinkedInAdapter(SourceAdapter):
         # Set once a search or detail fetch is blocked; then card-only for the run.
         self._details_blocked = False
         self._known_details = 0
+        self._details_fetched = 0
+        self._details_skipped = 0
 
     def _start_cooldown(self) -> None:
         """Remember the block so the next runs leave LinkedIn alone (once per run)."""
@@ -675,7 +684,12 @@ class LinkedInAdapter(SourceAdapter):
         dropped_title = 0
         dropped_location = 0
         self._known_details = 0
-        for card in cards.values():
+        self._details_fetched = 0
+        self._details_skipped = 0
+        ordered = list(cards.values())
+        if self.rules is not None:
+            ordered.sort(key=lambda card: -score(card.title, rules=self.rules).score)
+        for card in ordered:
             if not has_internship_signal(card.title):
                 dropped_title += 1
                 continue
@@ -695,6 +709,12 @@ class LinkedInAdapter(SourceAdapter):
             self.log(
                 f"linkedin: {self._known_details} card(s) already stored with a description; "
                 "no detail page fetched for them",
+                "info",
+            )
+        if self._details_skipped:
+            self.log(
+                f"linkedin: {self._details_skipped} card(s) stored without opening their page "
+                f"(off-topic title, or over {MAX_DETAILS_PER_RUN} pages this run)",
                 "info",
             )
         if dropped_title:
@@ -754,6 +774,14 @@ class LinkedInAdapter(SourceAdapter):
             # (empty incoming fields never blank out known data).
             self._known_details += 1
             return self._listing_from_card(card)
+        if self.rules is not None:
+            if (
+                self._details_fetched >= MAX_DETAILS_PER_RUN
+                or not can_be_relevant(card.title, self.rules)
+            ):
+                self._details_skipped += 1
+                return self._listing_from_card(card)
+            self._details_fetched += 1
         try:
             response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:
@@ -765,10 +793,12 @@ class LinkedInAdapter(SourceAdapter):
         if detail is None:
             self.log(f"no parseable detail content, storing card data only: {card.url}", "warning")
             return self._listing_from_card(card)
-        # The card fills whatever the detail page did not show.
-        for name in ("url", "location", "posted_date", "title", "company"):
-            if not getattr(detail, name):
-                setattr(detail, name, getattr(card, name))
+        # The card is the reliable one: a detail page also shows other jobs' dates,
+        # and its title can be the page title. It must also stay the same between
+        # runs, because the dedupe key is made of these.
+        for name in ("location", "posted_date", "title", "company"):
+            setattr(detail, name, getattr(card, name) or getattr(detail, name))
+        detail.url = detail.url or card.url
         return detail
 
     def _card_after_detail_error(self, card: Card, exc: SourceError, problem: str) -> Listing:
