@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from internhunt.__main__ import main
 from internhunt.config import default_config
 from internhunt.app import create_app
+from internhunt.db import utcnow
 from internhunt.formatting import format_description
 from internhunt.security import is_exempt
 
@@ -248,7 +249,7 @@ def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
 
     monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", fake_spawn)
 
-    with TestClient(create_app(cfg)) as scrape_client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as scrape_client:
         response = scrape_client.post("/api/scrape")
         assert response.status_code == 202
         data = response.json()
@@ -279,7 +280,7 @@ def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
         lambda run_id, triggered_by="manual": os.getpid(),
     )
 
-    with TestClient(create_app(cfg)) as scrape_client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as scrape_client:
         response = scrape_client.post(
             "/scrape", headers={"HX-Request": "true"}
         )
@@ -307,7 +308,7 @@ def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
 
     monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", boom)
 
-    with TestClient(create_app(cfg)) as scrape_client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as scrape_client:
         response = scrape_client.post("/api/scrape")
         assert response.status_code == 500
         assert "cannot fork" in response.json()["detail"]
@@ -325,7 +326,7 @@ def test_api_config_redacts_password():
         auth_password="s3cret",
     )
     app = create_app(cfg)
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1")
     # The password gate is on, so the request has to carry the password.
     response = client.get("/api/config", auth=("anyone", "s3cret"))
     assert response.status_code == 200
@@ -513,7 +514,7 @@ def test_reminder_banner_is_gone(config, path):
         config,
         reminders=[{"name": "İŞKUR Gençlik Programı", "url": "https://www.iskur.gov.tr"}],
     )
-    with TestClient(create_app(cfg)) as c:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as c:
         response = c.get(path)
     assert response.status_code == 200
     assert "İŞKUR Gençlik Programı" not in response.text
@@ -596,7 +597,7 @@ def test_serve_on_all_interfaces_with_a_password_starts_protected(serve, monkeyp
     [(app, kwargs)] = serve("serve", "--host", "0.0.0.0")
     assert kwargs == {"host": "0.0.0.0", "port": 8123}
     assert app.state.config.host == "0.0.0.0"  # what Settings shows is what is bound
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         assert client.get("/listings").status_code == 401
         assert client.get("/listings", auth=("anyone", PASSWORD)).status_code == 200
 
@@ -843,3 +844,35 @@ def test_recent_filter_and_badge(client):
     assert "Yeni eklendi" in text and "Filtre: Son 7 gün" in text and "since=" in text
     old_only = client.get("/listings", params={"q": "eski makine"}).text
     assert "1 Oca 2026 eklendi" in old_only and "Yeni eklendi" not in old_only
+
+
+def test_scrape_button_shows_why_nothing_started(client, app):
+    app.state.db.insert_scrape_run("manual", "running", utcnow())
+    htmx = client.post("/scrape", headers={"HX-Request": "true"})
+    assert (htmx.status_code, "Tarama zaten çalışıyor" in htmx.text) == (200, True)
+    assert client.post("/scrape").status_code == 409
+
+
+def test_scrape_is_not_started_with_a_broken_config(client, app, tmp_path, monkeypatch):
+    broken = tmp_path / "broken.yaml"
+    broken.write_text("port: abc\n", encoding="utf-8")
+    monkeypatch.setenv("INTERNHUNT_CONFIG", str(broken))
+    app.state.config.sources["youthside"] = True
+    before = len(app.state.db.list_scrape_runs())
+    assert "port must be a number" in client.post("/scrape", headers={"HX-Request": "true"}).text
+    assert len(app.state.db.list_scrape_runs()) == before
+
+
+def test_version_and_database_are_visible(client, app):
+    health = client.get("/api/health").json()
+    assert health["db_path"] == str(app.state.db.db_path)
+    page = client.get("/settings").text
+    assert health["version"] in page and health["db_path"] in page
+
+
+def test_config_problems_are_shown_with_the_sources(config):
+    cfg = replace(config, warnings=("config.yaml: x diye bir ayar yok",), unlisted_sources=("tusas",))
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as c:
+        for path in ("/settings", "/scrape"):
+            page = c.get(path).text
+            assert "x diye bir ayar yok" in page and "<code>tusas</code>" in page

@@ -148,3 +148,13 @@ def test_few_searches_may_honestly_find_nothing(db):
 def test_page_without_cards_or_empty_state_is_an_error(db):
     with pytest.raises(SourceError, match="0 results"):
         make(db, Site(default="<html></html>")).search(KEYWORDS, CITIES)
+
+
+@pytest.mark.parametrize(("deadline", "requests"), [("2026-12-24", 1), ("2026-12-25", 0), (None, 0)])
+def test_detail_is_read_again_once_the_deadline_has_passed(db, deadline, requests):
+    for item in make(db, Site()).search(KEYWORDS, CITIES):
+        item.deadline = deadline if item.url.endswith("a-1") else None
+        upsert_listing(db, item, "kariyernet")
+    again = Site()
+    make(db, again).search(KEYWORDS, CITIES)
+    assert len(again.details) == requests

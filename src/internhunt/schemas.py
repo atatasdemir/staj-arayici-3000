@@ -130,8 +130,14 @@ class ConfigOut(BaseModel):
     kariyernet: dict = Field(default_factory=dict, description="Kariyer.net pacing: searches per run, cooldown, expiry")
     linkedin: dict = Field(default_factory=dict, description="LinkedIn pacing: searches per run, delays, cooldown, posting age")
     config_path: str | None = None
+    warnings: list[str] = Field(default_factory=list, description="Unknown settings in config.yaml")
+    unlisted_sources: list[str] = Field(
+        default_factory=list, description="Sources that are off because config.yaml does not name them"
+    )
 
 
 class HealthOut(BaseModel):
     status: str
+    version: str
+    db_path: str = Field(description="Tells two running copies of the app apart")
     listings: int = Field(description="Number of listings currently stored")

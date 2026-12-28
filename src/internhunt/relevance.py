@@ -231,10 +231,18 @@ def _term_pattern(term: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![a-z0-9]){folded}{tail}")
 
 
-def _parse_terms(raw, default_weight: int) -> list[tuple[str, int]]:
+def _config_list(data: dict, key: str) -> list:
+    """A list from the ``relevance`` section; plain text would be read letter by letter."""
+    value = data.get(key) or []
+    if not isinstance(value, list):
+        raise ValueError(f"relevance.{key} must be a list, e.g. [{value}]")
+    return value
+
+
+def _parse_terms(raw: list, default_weight: int) -> list[tuple[str, int]]:
     """Config terms: plain strings (default weight) or {term, weight} mappings."""
     terms: list[tuple[str, int]] = []
-    for item in raw or []:
+    for item in raw:
         if isinstance(item, dict):
             term = str(item.get("term", "")).strip()
             weight = int(item.get("weight", default_weight))
@@ -263,20 +271,27 @@ class RelevanceRules:
         """
         data = data or {}
         if not isinstance(data, dict):
-            raise ValueError("config.yaml: relevance must be a mapping")
-        ignore = {fold(str(t)) for t in data.get("ignore") or []}
+            raise ValueError("relevance must be a mapping")
+        try:
+            threshold = int(data.get("threshold", 0))
+        except (TypeError, ValueError):
+            raise ValueError("relevance.threshold must be a number") from None
+        ignore = {fold(str(t)) for t in _config_list(data, "ignore")}
 
         def merge(builtin, extra):
             kept = [(t, w) for t, w in builtin if fold(t) not in ignore]
             return tuple(kept + extra)
 
+        enabled = data.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ValueError(f"relevance.enabled must be true or false, got {enabled!r}")
         return cls(
-            positive=merge(DEFAULT_POSITIVE, _parse_terms(data.get("positive"), 3)),
-            negative=merge(DEFAULT_NEGATIVE, _parse_terms(data.get("negative"), 3)),
+            positive=merge(DEFAULT_POSITIVE, _parse_terms(_config_list(data, "positive"), 3)),
+            negative=merge(DEFAULT_NEGATIVE, _parse_terms(_config_list(data, "negative"), 3)),
             not_summer=merge(DEFAULT_NOT_SUMMER, []),
             description_positive=DEFAULT_DESCRIPTION_POSITIVE,
-            threshold=int(data.get("threshold", 0)),
-            enabled=bool(data.get("enabled", True)),
+            threshold=threshold,
+            enabled=enabled,
         )
 
 

@@ -346,3 +346,9 @@ def test_search_with_only_full_time_cards_returns_empty():
     adapter, logs = _make_adapter(handler)
     assert adapter.search(["staj"], []) == []
     assert "3 raw card(s), 3 dropped as non-internship, 0 kept" in logs
+
+
+def test_posting_date_is_not_the_closing_date():
+    html = (FIXTURES / "kariyernet_detail.html").read_text(encoding="utf-8")
+    detail = parse_detail(html, "https://www.kariyer.net/is-ilani/x-1")
+    assert (detail.posted_date, detail.deadline) == ("2026-11-28", "2026-12-27")

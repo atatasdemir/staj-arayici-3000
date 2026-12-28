@@ -77,4 +77,15 @@ def _merge(conn: sqlite3.Connection, row: sqlite3.Row, twin: sqlite3.Row) -> boo
     return True
 
 
-_STEPS = (_clean_linkedin_titles,)
+def _drop_closing_date_as_posted(conn: sqlite3.Connection) -> None:
+    """Kariyer.net's closing date was also stored as the posting date.
+
+    The real one was never stored, so it stays empty until the page is read again.
+    """
+    conn.execute(
+        "UPDATE listings SET posted_date = NULL "
+        "WHERE sources LIKE '%\"kariyernet\"%' AND posted_date = deadline"
+    )
+
+
+_STEPS = (_clean_linkedin_titles, _drop_closing_date_as_posted)

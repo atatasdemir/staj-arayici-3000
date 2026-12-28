@@ -82,15 +82,18 @@ def test_parse_detail_has_company():
     assert listing.company != ""
 
 
-def test_parse_detail_has_deadline():
-    """Detail page deadline (validThrough) should be extractable."""
-    __import__('internhunt.sources.kampusum', fromlist=['parse_detail'])
+@pytest.mark.parametrize(
+    ("fixture", "deadline"),
+    [
+        # The text says 10.12.2026, validThrough 2026-12-13.
+        ("kampusum_detail.html", "2026-12-10"),
+        ("kampusum_detail_contact.html", "2026-12-30"),  # validThrough only
+    ],
+)
+def test_deadline_written_in_the_text_wins(fixture, deadline):
     from internhunt.sources.kampusum import parse_detail
-    html = load("kampusum_detail.html")
-    listing = parse_detail(html, "https://kampusum.co/test")
-    if listing.deadline:
-        parts = listing.deadline.split("-")
-        assert len(parts) == 3
+
+    assert parse_detail(load(fixture), "https://kampusum.co/test").deadline == deadline
 
 
 def test_parse_detail_has_location():

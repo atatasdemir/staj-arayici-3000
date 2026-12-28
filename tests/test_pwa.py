@@ -38,11 +38,10 @@ class TestPWAManifest:
         response = client.get("/manifest.webmanifest")
         import json
 
-        data = json.loads(response.text)
-        icons = data.get("icons", [])
-        sizes = {icon.get("sizes", "") for icon in icons}
-        # Should have at least some icon sizes declared
-        assert len(icons) > 0, "Manifest should have at least one icon"
+        icons = json.loads(response.text)["icons"]
+        assert {icon["sizes"] for icon in icons} == {"192x192", "512x512"}
+        for icon in icons:
+            assert client.get(icon["src"]).headers["content-type"] == "image/png"
 
 
 class TestPWAServiceWorker:
@@ -59,9 +58,9 @@ class TestPWAServiceWorker:
         content_type = response.headers.get("content-type", "").lower()
         assert "javascript" in content_type, f"Expected JavaScript content-type, got: {content_type}"
 
-    def test_sw_has_service_worker_code(self, client):
-        """Service worker contains expected SW code patterns."""
-        response = client.get("/sw.js")
-        text = response.text
-        assert "addEventListener" in text, "SW should register event listeners"
-        assert "caches" in text, "SW should use Cache API"
+    def test_sw_only_removes_the_old_worker(self, client):
+        """The old worker kept serving stale listings; this one must not handle requests."""
+        text = client.get("/sw.js").text
+        assert "unregister()" in text and "caches.delete" in text
+        assert '"fetch"' not in text
+        assert "serviceWorker" not in client.get("/listings").text

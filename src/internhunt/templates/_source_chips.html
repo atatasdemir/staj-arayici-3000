@@ -1,4 +1,5 @@
 {# `sources`: list of {label, enabled, has_adapter}. Read-only on/off overview. #}
+{% include "_config_warnings.html" %}
 {% for title, enabled in [("Açık", true), ("Kapalı", false)] %}
 {% set group = sources | selectattr("enabled", "equalto", enabled) | list %}
 {% if group %}
@@ -8,3 +9,10 @@
 </ul>
 {% endif %}
 {% endfor %}
+{% set off = sources | rejectattr("enabled") | list %}
+{% if off %}
+<p class="meta">
+  {{ off | length }} kaynak kapalı, bu yüzden taranmıyor. Açmak için <code>config.yaml</code> içindeki
+  <code>sources</code> bölümünü düzenle; önce o sitenin kullanım şartlarına bak.
+</p>
+{% endif %}

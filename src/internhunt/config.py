@@ -15,6 +15,7 @@ Environment variables (all optional):
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import sys
@@ -27,6 +28,10 @@ from internhunt.relevance import RelevanceRules
 from internhunt.sources import DEFAULT_SOURCES
 
 PACKAGE_DIR = Path(__file__).resolve().parent
+
+
+class ConfigError(ValueError):
+    """config.yaml cannot be used; the message names the file and the setting."""
 
 DEFAULT_KEYWORDS: list[str] = [
     "makine mühendisliği stajı",
@@ -132,22 +137,55 @@ class LinkedInSettings:
         }
 
 
-def _linkedin_settings(data) -> LinkedInSettings:
-    if data is None:
-        return LinkedInSettings()
-    if not isinstance(data, dict):
-        raise ValueError("config.yaml: linkedin must be a mapping")
+def _mapping(data: dict, key: str) -> dict:
+    value = data.get(key, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} must be a mapping (indented key: value lines)")
+    return value
+
+
+def _number(data: dict, key: str, default, kind: type, section: str = ""):
+    """An int/float setting; `kind` converts it, so a quoted "20" works too."""
+    value = data.get(key, default)
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        return kind(value)
+    except (TypeError, ValueError):
+        name = f"{section}.{key}" if section else key
+        raise ValueError(f"{name} must be a number, got {value!r}") from None
+
+
+def _flag(data: dict, key: str, default: bool, section: str = "") -> bool:
+    """A real YAML boolean: the text "false" would otherwise count as true."""
+    value = data.get(key, default)
+    if not isinstance(value, bool):
+        name = f"{section}.{key}" if section else key
+        raise ValueError(f"{name} must be true or false without quotes, got {value!r}")
+    return value
+
+
+def _linkedin_settings(data: dict) -> LinkedInSettings:
     default = LinkedInSettings()
-    delay = data.get("search_delay_seconds") or {}
-    if not isinstance(delay, dict):
-        raise ValueError("config.yaml: linkedin.search_delay_seconds must be a mapping with min/max")
+    delay = _mapping(data, "search_delay_seconds")
+    where = "linkedin"
     settings = LinkedInSettings(
-        max_searches_per_run=int(data.get("max_searches_per_run", default.max_searches_per_run)),
-        search_delay_min=float(delay.get("min", default.search_delay_min)),
-        search_delay_max=float(delay.get("max", default.search_delay_max)),
-        cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
-        posted_within_days=int(data.get("posted_within_days", default.posted_within_days)),
-        expire_unseen_days=int(data.get("expire_unseen_days", default.expire_unseen_days)),
+        max_searches_per_run=_number(
+            data, "max_searches_per_run", default.max_searches_per_run, int, where
+        ),
+        search_delay_min=_number(
+            delay, "min", default.search_delay_min, float, "linkedin.search_delay_seconds"
+        ),
+        search_delay_max=_number(
+            delay, "max", default.search_delay_max, float, "linkedin.search_delay_seconds"
+        ),
+        cooldown_hours=_number(data, "cooldown_hours", default.cooldown_hours, float, where),
+        posted_within_days=_number(
+            data, "posted_within_days", default.posted_within_days, int, where
+        ),
+        expire_unseen_days=_number(
+            data, "expire_unseen_days", default.expire_unseen_days, int, where
+        ),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("linkedin.max_searches_per_run must be >= 1")
@@ -180,16 +218,17 @@ class KariyerNetSettings:
         return asdict(self)
 
 
-def _kariyernet_settings(data) -> KariyerNetSettings:
-    if data is None:
-        return KariyerNetSettings()
-    if not isinstance(data, dict):
-        raise ValueError("config.yaml: kariyernet must be a mapping")
+def _kariyernet_settings(data: dict) -> KariyerNetSettings:
     default = KariyerNetSettings()
+    where = "kariyernet"
     settings = KariyerNetSettings(
-        max_searches_per_run=int(data.get("max_searches_per_run", default.max_searches_per_run)),
-        cooldown_hours=float(data.get("cooldown_hours", default.cooldown_hours)),
-        expire_unseen_days=int(data.get("expire_unseen_days", default.expire_unseen_days)),
+        max_searches_per_run=_number(
+            data, "max_searches_per_run", default.max_searches_per_run, int, where
+        ),
+        cooldown_hours=_number(data, "cooldown_hours", default.cooldown_hours, float, where),
+        expire_unseen_days=_number(
+            data, "expire_unseen_days", default.expire_unseen_days, int, where
+        ),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("kariyernet.max_searches_per_run must be >= 1")
@@ -224,6 +263,10 @@ class Config:
     hrpeak_sites: list[str] = field(default_factory=lambda: ["https://kariyer.roketsan.com.tr"])
     linkedin: LinkedInSettings = field(default_factory=LinkedInSettings)
     kariyernet: KariyerNetSettings = field(default_factory=KariyerNetSettings)
+    # Misspelled settings, shown on Ayarlar and at startup.
+    warnings: tuple[str, ...] = ()
+    # Sources that are off because config.yaml, older than they are, does not name them.
+    unlisted_sources: tuple[str, ...] = ()
 
     def to_public_dict(self) -> dict:
         """JSON-safe view for the API/UI: reveals only whether a password is set."""
@@ -252,11 +295,9 @@ class Config:
             "linkedin": self.linkedin.to_public_dict(),
             "kariyernet": self.kariyernet.to_public_dict(),
             "config_path": str(self.config_path) if self.config_path else None,
+            "warnings": list(self.warnings),
+            "unlisted_sources": list(self.unlisted_sources),
         }
-
-    def clear_reminders_cache(self) -> "Config":
-        """Return a new Config with reminders cleared (dismissed)."""
-        return replace(self, reminders=[])
 
 
 def default_config() -> Config:
@@ -305,12 +346,12 @@ def _env_list(name: str) -> list[str] | None:
 
 def _env_int(name: str) -> int | None:
     raw = _env(name)
-    return int(raw) if raw is not None else None
+    return _number({name: raw}, name, None, int) if raw is not None else None
 
 
 def _env_float(name: str) -> float | None:
     raw = _env(name)
-    return float(raw) if raw is not None else None
+    return _number({name: raw}, name, None, float) if raw is not None else None
 
 
 def _env_bool(name: str) -> bool | None:
@@ -325,11 +366,10 @@ def _env_bool(name: str) -> bool | None:
     raise ValueError(f"{name}: cannot parse {raw!r} as a boolean")
 
 
-def _str_list(value, fallback: list[str]) -> list[str]:
-    if value is None:
-        return list(fallback)
+def _str_list(data: dict, key: str, fallback: list[str]) -> list[str]:
+    value = data.get(key, fallback)
     if not isinstance(value, list):
-        raise ValueError(f"expected a list of strings, got {type(value).__name__}")
+        raise ValueError(f'{key} must be a list (one "- item" per line), got {value!r}')
     result = [str(item).strip() for item in value if str(item).strip()]
     return result or list(fallback)
 
@@ -344,34 +384,76 @@ def _resolve_path(raw: str | Path) -> Path:
 def _read_yaml(path: Path) -> dict:
     if not path.is_file():
         raise FileNotFoundError(f"config file not found: {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        raise ValueError("the file is not saved as UTF-8; save it again as UTF-8") from None
+    except yaml.YAMLError as exc:
+        raise ValueError(
+            f"not valid YAML ({exc}). Write Windows paths with / instead of \\"
+        ) from exc
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise ValueError(f"{path}: top level of config.yaml must be a mapping")
-    return data
+        raise ValueError("top level of config.yaml must be a mapping")
+    return _without_empty(data)
+
+
+def _without_empty(value):
+    """Drop keys and list items left empty in YAML ("port:"): they mean "not set"."""
+    if isinstance(value, dict):
+        return {k: _without_empty(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_without_empty(item) for item in value if item is not None]
+    return value
+
+
+# Every setting config.yaml can have; the nested ones are the keys of that section.
+_KNOWN_KEYS: dict[str, tuple[str, ...]] = {
+    "": (
+        "keywords", "cities", "reminders", "db_path", "catch_up_hours", "host", "port",
+        "delay_seconds", "max_workers", "sources", "youthside_slugs", "kockariyerim_companies",
+        "hirex_orgs", "hrpeak_sites", "watchers", "seed_demo_data", "relevance", "linkedin",
+        "kariyernet",
+    ),
+    "sources": tuple(DEFAULT_SOURCES),
+    "delay_seconds": ("min", "max"),
+    "relevance": ("enabled", "threshold", "positive", "negative", "ignore"),
+    "linkedin": (
+        "max_searches_per_run", "search_delay_seconds", "cooldown_hours",
+        "posted_within_days", "expire_unseen_days",
+    ),
+    "kariyernet": ("max_searches_per_run", "cooldown_hours", "expire_unseen_days"),
+}  # fmt: skip
+
+
+def _unknown_key_warnings(data: dict) -> tuple[str, ...]:
+    warnings = []
+    for section, known in _KNOWN_KEYS.items():
+        values = data.get(section) if section else data
+        for key in values if isinstance(values, dict) else ():
+            if key in known:
+                continue
+            name = f"{section}.{key}" if section else str(key)
+            close = difflib.get_close_matches(str(key), known, n=1)
+            hint = f" ({close[0]} mi demek istedin?)" if close else ""
+            warnings.append(f"config.yaml: {name} diye bir ayar yok, yok sayıldı{hint}.")
+    return tuple(warnings)
 
 
 def _mapping_list(data: dict, key: str, default: list[dict]) -> list[dict]:
     value = data.get(key, default)
     if not isinstance(value, list):
-        raise ValueError(f"config.yaml: {key} must be a list")
+        raise ValueError(f"{key} must be a list")
     return list(value)
 
 
 def _yaml_settings(data: dict, default: Config) -> dict:
     """Config fields from config.yaml; missing keys keep their default."""
-    # A key left empty in YAML ("sources:") arrives as None and means "not set".
-    delay = data.get("delay_seconds") or {}
-    if not isinstance(delay, dict):
-        raise ValueError("config.yaml: delay_seconds must be a mapping with min/max")
-    sources = data.get("sources")
-    if sources is None:
-        sources = {}
-    if not isinstance(sources, dict):
-        raise ValueError("config.yaml: sources must be a mapping of id -> bool")
+    delay = _mapping(data, "delay_seconds")
+    sources = {str(k): v for k, v in _mapping(data, "sources").items()}
     settings = {
-        name: _str_list(data.get(name), getattr(default, name))
+        name: _str_list(data, name, getattr(default, name))
         for name in (
             "keywords",
             "cities",
@@ -385,18 +467,27 @@ def _yaml_settings(data: dict, default: Config) -> dict:
         **settings,
         "reminders": _mapping_list(data, "reminders", default.reminders),
         "watchers": _mapping_list(data, "watchers", default.watchers),
-        "db_path": _resolve_path(data.get("db_path", "data/internhunt.db")),
-        "catch_up_hours": int(data.get("catch_up_hours", default.catch_up_hours)),
+        "db_path": _resolve_path(str(data.get("db_path", "data/internhunt.db"))),
+        "catch_up_hours": _number(data, "catch_up_hours", default.catch_up_hours, int),
         "host": str(data.get("host", default.host)),
-        "port": int(data.get("port", default.port)),
-        "delay_min": float(delay.get("min", default.delay_min)),
-        "delay_max": float(delay.get("max", default.delay_max)),
-        "max_workers": int(data.get("max_workers", default.max_workers)),
-        "sources": {**DEFAULT_SOURCES, **{str(k): bool(v) for k, v in sources.items()}},
-        "seed_demo_data": bool(data.get("seed_demo_data", default.seed_demo_data)),
+        "port": _number(data, "port", default.port, int),
+        "delay_min": _number(delay, "min", default.delay_min, float, "delay_seconds"),
+        "delay_max": _number(delay, "max", default.delay_max, float, "delay_seconds"),
+        "max_workers": _number(data, "max_workers", default.max_workers, int),
+        "sources": {
+            sid: _flag(sources, sid, enabled, "sources")
+            for sid, enabled in DEFAULT_SOURCES.items()
+        },
+        "seed_demo_data": _flag(data, "seed_demo_data", default.seed_demo_data),
         "relevance": RelevanceRules.from_config(data.get("relevance")),
-        "linkedin": _linkedin_settings(data.get("linkedin")),
-        "kariyernet": _kariyernet_settings(data.get("kariyernet")),
+        "linkedin": _linkedin_settings(_mapping(data, "linkedin")),
+        "kariyernet": _kariyernet_settings(_mapping(data, "kariyernet")),
+        "warnings": _unknown_key_warnings(data),
+        "unlisted_sources": tuple(
+            sid for sid, enabled in DEFAULT_SOURCES.items() if sid not in sources and not enabled
+        )
+        if sources
+        else (),
     }
 
 
@@ -438,7 +529,8 @@ def load_config(path: Path | str | None = None) -> Config:
     """Load configuration. `path=None` uses INTERNHUNT_CONFIG, then <root>/config.yaml.
 
     A missing default config.yaml is fine (defaults are used); an explicitly
-    requested file that does not exist raises FileNotFoundError.
+    requested file that does not exist raises FileNotFoundError. A mistake in the
+    file raises ConfigError, a bad environment variable a plain ValueError.
     """
     if path is None:
         path = _env("INTERNHUNT_CONFIG")
@@ -448,8 +540,12 @@ def load_config(path: Path | str | None = None) -> Config:
         path = default_file
 
     default = default_config()
-    data = _read_yaml(path) if path is not None else {}
-    settings = {**_yaml_settings(data, default), **_env_settings()}
-    cfg = replace(default, **settings, config_path=path)
+    try:
+        data = _read_yaml(path) if path is not None else {}
+        settings = _yaml_settings(data, default)
+        _validate(replace(default, **settings))
+    except ValueError as exc:
+        raise ConfigError(f"{path}: {exc}") from exc
+    cfg = replace(default, **{**settings, **_env_settings()}, config_path=path)
     _validate(cfg)
     return cfg

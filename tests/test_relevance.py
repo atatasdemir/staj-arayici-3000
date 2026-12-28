@@ -115,7 +115,7 @@ def _client_with(tmp_path, titles: list[str]):
     db.init()
     for title in titles:
         db.insert_listing({"title": title, "company": "C", "sources": ["linkedin"]})
-    return TestClient(create_app(cfg))
+    return TestClient(create_app(cfg), base_url="http://127.0.0.1")
 
 
 def test_api_hides_irrelevant_by_default(tmp_path):

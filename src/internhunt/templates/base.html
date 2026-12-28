@@ -38,11 +38,12 @@
   </header>
 
   <main class="container">
+    <p id="app-notice" class="app-notice" role="alert" hidden></p>
     {% block content %}{% endblock %}
   </main>
 
   <footer class="container site-footer">
-    <small>InternHunt - kişisel staj takip aracı.</small>
+    <small>InternHunt {{ app_version }} · Veritabanı: {{ config.db_path }}</small>
   </footer>
 
   <script>
@@ -128,16 +129,20 @@
       window.setTimeout(() => { button.textContent = original; }, 1500);
     });
 
-    // Register service worker for API caching (if supported)
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/sw.js").then((reg) => {
-          console.log("SW registered: ", reg);
-        }).catch((err) => {
-          console.log("SW registration failed: ", err);
-        });
+    // HTMX does nothing visible when a request fails, so say it here.
+    (function () {
+      const notice = document.getElementById("app-notice");
+      const show = (text) => { notice.textContent = text; notice.hidden = false; };
+      document.addEventListener("htmx:sendError", () => {
+        show("Uygulamaya ulaşılamadı. InternHunt kapanmış olabilir; yeniden başlatıp sayfayı yenile.");
       });
-    }
+      document.addEventListener("htmx:responseError", (event) => {
+        show(`İşlem yapılamadı (hata ${event.detail.xhr.status}). Sayfayı yenileyip tekrar dene.`);
+      });
+      document.addEventListener("htmx:afterRequest", (event) => {
+        if (event.detail.successful) notice.hidden = true;
+      });
+    })();
   </script>
 </body>
 </html>

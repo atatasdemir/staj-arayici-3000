@@ -4,6 +4,8 @@
 
 from pathlib import Path
 
+from PyInstaller.utils.hooks import copy_metadata
+
 root = Path(SPECPATH)
 package = root / "src" / "internhunt"
 
@@ -15,6 +17,8 @@ datas = [
 example_config = root / "config.example.yaml"
 if example_config.is_file():
     datas.append((str(example_config), "internhunt"))
+# internhunt.__version__ reads the version from the package metadata.
+datas += copy_metadata("internhunt")
 
 hiddenimports = [
     "uvicorn.logging",

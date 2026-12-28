@@ -1,0 +1,10 @@
+{# What the user may have missed in config.yaml. #}
+{% for warning in config.warnings %}
+<p class="notice-error">{{ warning }}</p>
+{% endfor %}
+{% if config.unlisted_sources %}
+<p class="notice-error">
+  <code>config.yaml</code> dosyanda şu yeni kaynaklar yok, bu yüzden kapalılar:
+  {% for sid in config.unlisted_sources %}{{ source_labels.get(sid, sid) }} (<code>{{ sid }}</code>){% if not loop.last %}, {% endif %}{% endfor %}.
+</p>
+{% endif %}
