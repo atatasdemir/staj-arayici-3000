@@ -212,3 +212,10 @@ def test_full_time_long_term_program_is_not_hidden():
 )
 def test_title_terms_added_after_the_december_review(title, expected):
     assert score(title).score == expected
+
+
+@pytest.mark.parametrize(
+    "title", ["Deniz Kargo Stajyeri", "Emlak Stajyeri", "Customer Experience Intern (3 Months)"]
+)
+def test_off_topic_titles_from_the_first_linkedin_runs_are_hidden(title):
+    assert score(title, "", RelevanceRules()).score < 0

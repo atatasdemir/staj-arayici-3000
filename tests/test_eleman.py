@@ -8,11 +8,13 @@ crafted list/detail pages - no network.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 
+from internhunt.db import Database
 from internhunt.sources.base import HttpClient, SourceError
 from internhunt.sources.eleman import (
     ElemanAdapter,
@@ -315,10 +317,65 @@ def test_intern_word_is_an_internship_signal(title):
     assert has_internship_signal(title)
 
 
-def test_blocked_site_fails_the_source():
-    adapter = ElemanAdapter(_make_http(lambda request: httpx.Response(403)))
+def test_unreachable_site_fails_the_source():
+    adapter = ElemanAdapter(_make_http(lambda request: httpx.Response(404)))
     with pytest.raises(SourceError, match="every search failed"):
         adapter.search(["staj"], ["İstanbul"])
+
+
+NOW = datetime(2026, 12, 28, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def db(tmp_path) -> Database:
+    database = Database(tmp_path / "t.db")
+    database.init()
+    return database
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_first_refusal_ends_the_run_and_starts_a_cooldown(db, status):
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status)
+
+    def run(now):
+        adapter = ElemanAdapter(_make_http(handler), db=db, now=lambda: now)
+        return adapter, adapter.search(["staj", "stajyer"], ["Kocaeli"])
+
+    with pytest.raises(SourceError, match=f"refused the app - HTTP {status}"):
+        run(NOW)
+    assert len(requests) == 1
+
+    adapter, listings = run(NOW + timedelta(hours=19))
+    assert (listings, adapter.skip_expiry, len(requests)) == ([], True, 1)
+    assert "not contacting it until" in adapter.problems[0]
+
+    with pytest.raises(SourceError):
+        run(NOW + timedelta(hours=21))
+    assert len(requests) == 2
+
+
+def test_refusal_on_a_later_page_keeps_what_was_found(db):
+    cards = "".join(
+        _list_card_html(n, f"stajyer-{n}", f"Stajyer Mühendis {n}", "Kocaeli - Gebze", "staj")
+        for n in (1, 2, 3)
+    )
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if "/is-ilani/" not in requests[-1]:
+            return httpx.Response(200, text=cards)
+        first = sum("/is-ilani/" in url for url in requests) == 1
+        return httpx.Response(200, text=DETAIL_KEEP_HTML) if first else httpx.Response(403)
+
+    adapter = ElemanAdapter(_make_http(handler), db=db, now=lambda: NOW)
+    assert len(adapter.search(["staj", "stajyer"], ["Kocaeli"])) == 1
+    assert len(requests) == 3  # one search, two details, then nothing more
+    assert adapter.skip_expiry and "earlier results kept" in adapter.problems[0]
 
 
 def test_one_failed_search_is_reported_and_expires_nothing():
@@ -326,7 +383,7 @@ def test_one_failed_search_is_reported_and_expires_nothing():
 
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
-        return httpx.Response(403 if len(calls) == 1 else 200, text="")
+        return httpx.Response(404 if len(calls) == 1 else 200, text="")
 
     adapter = ElemanAdapter(_make_http(handler))
     assert adapter.search(["staj"], ["İstanbul"]) == []
