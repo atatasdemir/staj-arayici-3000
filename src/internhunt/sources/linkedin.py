@@ -208,11 +208,6 @@ def is_linkedin_job_url(url: str) -> bool:
     return host.endswith("linkedin.com") and "/jobs/view/" in (parts.path or "")
 
 
-def linkedin_job_id(url: str) -> str | None:
-    m = re.search(r"-(\d{6,})(?:/|\?|$)", url or "")
-    return m.group(1) if m else None
-
-
 def is_authwall(html: str, final_url: str = "") -> bool:
     """Whether a response is a login/checkpoint wall instead of the requested page.
 

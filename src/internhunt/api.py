@@ -14,6 +14,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
+from internhunt import __version__
 from internhunt.db import Database
 from internhunt.relevance import RelevanceRules, annotate, query_listings
 from internhunt.import_url import ImportURLError, fetch_listing_from_url, store_imported
@@ -256,14 +257,12 @@ def api_config(request: Request) -> dict:
     return request.app.state.config.to_public_dict()
 
 
-@api_router.post("/config/reminders/dismiss")
-def api_dismiss_reminders(request: Request) -> dict:
-    """Dismiss the reminders banner (POST from UI)."""
-    request.app.state.config.clear_reminders_cache()
-    return {"ok": True}
-
-
 @api_router.get("/health", response_model=HealthOut, tags=["config"])
 def api_health(request: Request) -> dict:
     db = _db(request)
-    return {"status": "ok", "listings": db.count_listings()}
+    return {
+        "status": "ok",
+        "version": __version__,
+        "db_path": str(db.db_path),
+        "listings": db.count_listings(),
+    }

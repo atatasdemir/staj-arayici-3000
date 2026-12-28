@@ -53,5 +53,5 @@ def app(config: Config):
 @pytest.fixture
 def client(app):
     # The context manager runs the lifespan: schema creation + demo seeding.
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client

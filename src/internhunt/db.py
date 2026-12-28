@@ -345,15 +345,19 @@ class Database:
                 (source, key, value, utcnow()),
             )
 
-    def has_description_for_url(self, url: str) -> bool:
-        """True when a stored listing with this URL (or source URL) already has a description."""
+    def has_description_for_url(self, url: str, *, open_on: str | None = None) -> bool:
+        """True when a stored listing with this URL (or source URL) already has a description.
+
+        With `open_on` (an ISO date), only if its deadline is not before that day.
+        """
         if not url:
             return False
         with self.connection() as conn:
             row = conn.execute(
                 "SELECT 1 FROM listings WHERE description <> '' "
-                "AND (url = ? OR source_urls LIKE ?) LIMIT 1",
-                (url, f'%"{url}"%'),
+                "AND (url = ? OR source_urls LIKE ?) "
+                "AND (? IS NULL OR deadline IS NULL OR deadline = '' OR deadline >= ?) LIMIT 1",
+                (url, f'%"{url}"%', open_on, open_on),
             ).fetchone()
         return row is not None
 

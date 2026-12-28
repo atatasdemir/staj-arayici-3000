@@ -626,7 +626,7 @@ def test_import_linkedin_authwall_returns_clear_error():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text=AUTHWALL_HTML)
 
-    with pytest.raises(ImportURLError, match="authwall|login|CAPTCHA"):
+    with pytest.raises(ImportURLError, match="giriş sayfası"):
         fetch_listing_from_url(
             "https://www.linkedin.com/jobs/view/123456/",
             transport=httpx.MockTransport(handler),
@@ -637,7 +637,7 @@ def test_import_blocked_http_returns_clear_error():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(403, text="forbidden")
 
-    with pytest.raises(ImportURLError, match="could not be fetched|blocking"):
+    with pytest.raises(ImportURLError, match="HTTP 403"):
         fetch_listing_from_url(
             "https://careers.example.com/jobs/1",
             transport=httpx.MockTransport(handler),
@@ -645,7 +645,7 @@ def test_import_blocked_http_returns_clear_error():
 
 
 def test_import_invalid_url_rejected():
-    with pytest.raises(ImportURLError, match="valid http"):
+    with pytest.raises(ImportURLError, match="Geçerli bir link"):
         fetch_listing_from_url("not-a-url")
 
 
@@ -653,7 +653,7 @@ def test_import_unparseable_page_returns_clear_error():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html><head></head><body>nothing here</body></html>")
 
-    with pytest.raises(ImportURLError, match="Could not extract job data"):
+    with pytest.raises(ImportURLError, match="staj ilanı bulunamadı"):
         fetch_listing_from_url("https://example.com/no-job", transport=httpx.MockTransport(handler))
 
 
@@ -722,7 +722,7 @@ def test_ui_import_url_form_returns_partial(client, monkeypatch):
     monkeypatch.setattr(appmod, "fetch_listing_from_url", fake_fetch)
     resp = client.post("/listings/import-url", data={"url": "https://careers.example.com/jobs/ui-1"})
     assert resp.status_code == 200
-    assert "Ilan eklendi" in resp.text or "birlestirildi" in resp.text
+    assert "İlan eklendi." in resp.text
     assert "/listings/" in resp.text
 
 
@@ -761,7 +761,7 @@ def test_slow_url_import_does_not_freeze_other_requests(app, monkeypatch):
 
     async def scenario():
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
             importing = asyncio.create_task(
                 client.post("/listings/import-url", data={"url": "https://example.com/job"})
             )

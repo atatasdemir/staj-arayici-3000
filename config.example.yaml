@@ -37,14 +37,17 @@ delay_seconds:
 # How many sources are scraped at the same time. 1 = one after another.
 max_workers: 4
 
-# Sources enabled for scheduled/web scrape runs. The ones that are off have terms
-# or robots.txt rules that forbid scraping, or terms that could not be verified:
+# Sources enabled for scheduled/web scrape runs. Most are off until you decide:
+# their terms or robots.txt forbid scraping, or their terms could not be verified.
 #   youthall   - user agreement prohibits scraping
 #   kariyernet - terms could not be read, site blocks automated requests
 #   linkedin   - robots.txt and user agreement prohibit scraping
 #   anbean     - terms could not be verified
 #   kampusum   - robots.txt content-signal restrictions, terms not fully verified
 #   eleman     - terms could not be verified
+#   kockariyerim, hirex, tusas, hrpeak, baykar
+#              - company career pages (Koç Group, Mercedes-Benz Türk, TUSAŞ,
+#                Roketsan, Baykar); robots.txt allows them, no terms were found
 # Check a site's terms yourself before turning it on.
 sources:
   youthall: false

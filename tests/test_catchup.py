@@ -91,7 +91,7 @@ def add_running(db: Database, pid: int | None, started_at: str | None = None) ->
 def test_catchup_spawns_exactly_one_run_without_blocking_itself(cfg, db, spawned):
     old_id = add_success(db, ago(hours=30))
 
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
 
     runs = [run for run in db.list_scrape_runs() if run["id"] != old_id]
@@ -103,7 +103,7 @@ def test_catchup_spawns_exactly_one_run_without_blocking_itself(cfg, db, spawned
 
 def test_catchup_skipped_when_last_success_is_recent(cfg, db, spawned):
     add_success(db, ago(hours=5))
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert spawned == []
     assert len(db.list_scrape_runs()) == 1
@@ -113,7 +113,7 @@ def test_catchup_counts_a_partial_run(cfg, db, spawned):
     """One source that always fails must not cause a full scrape on every start."""
     add_success(db, ago(hours=72))
     add_finished(db, "partial", ago(hours=5))
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert spawned == []
 
@@ -121,7 +121,7 @@ def test_catchup_counts_a_partial_run(cfg, db, spawned):
 def test_catchup_ignores_a_run_where_nothing_worked(cfg, db, spawned):
     add_success(db, ago(hours=72))
     db.insert_scrape_run("startup", "failed", ago(hours=5), ago(hours=5))
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert len(spawned) == 1
 
@@ -130,7 +130,7 @@ def test_catchup_ignores_a_run_of_one_source_when_more_are_enabled(cfg, db, spaw
     cfg = replace(cfg, sources={"youthall": True, "hirex": True})
     add_finished(db, "success", ago(hours=72), sources=("youthall", "hirex"))
     add_finished(db, "success", ago(hours=1), sources=("hirex",))
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert len(spawned) == 1
 
@@ -140,7 +140,7 @@ def test_clearing_the_history_does_not_switch_catchup_off(cfg, db, spawned):
     add_finished(db, "success", ago(hours=60), sources=("hirex",))
     assert db.delete_scrape_runs() == 1
     assert [run["id"] for run in db.list_scrape_runs()] == [full]
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert len(spawned) == 1
 
@@ -161,7 +161,7 @@ def test_a_second_scrape_does_not_start_beside_a_live_one(cfg, db, monkeypatch, 
 def test_catchup_skipped_while_a_live_run_exists(cfg, db, spawned):
     add_success(db, ago(hours=30))
     run_id = add_running(db, LIVE_PID)
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert spawned == []
     assert db.get_scrape_run(run_id)["status"] == "running"
@@ -170,7 +170,7 @@ def test_catchup_skipped_while_a_live_run_exists(cfg, db, spawned):
 def test_catchup_not_blocked_by_an_orphaned_run(cfg, db, spawned):
     add_success(db, ago(hours=30))
     orphan_id = add_running(db, DEAD_PID)
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         pass
     assert db.get_scrape_run(orphan_id)["status"] == "failed"
     assert len(spawned) == 1
@@ -179,7 +179,7 @@ def test_catchup_not_blocked_by_an_orphaned_run(cfg, db, spawned):
 
 def test_catchup_without_runnable_sources_leaves_no_row(cfg, db, spawned):
     add_success(db, ago(hours=30))
-    with TestClient(create_app(replace(cfg, sources={}))):
+    with TestClient(create_app(replace(cfg, sources={})), base_url="http://127.0.0.1"):
         pass
     assert spawned == []
     assert db.get_running_run() is None
@@ -193,7 +193,7 @@ def test_startup_reaps_every_orphaned_run(cfg, db, spawned):
     ids = [add_running(db, DEAD_PID, ago(days=10)) for _ in range(3)]
     db.insert_scrape_source(ids[0], "eleman", "running")
 
-    with TestClient(create_app(cfg)):
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1"):
         for run_id in ids:
             run = db.get_scrape_run(run_id)
             assert run["status"] == "failed"
@@ -204,7 +204,7 @@ def test_startup_reaps_every_orphaned_run(cfg, db, spawned):
 
 @pytest.mark.parametrize("path", ["/scrape", "/scrape/refresh"])
 def test_status_check_reenables_scrape_button(cfg, db, spawned, path):
-    with TestClient(create_app(cfg)) as client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         # Orphaned *after* startup, so only the status check can reap it.
         run_id = add_running(db, DEAD_PID)
         response = client.get(path)
@@ -217,7 +217,7 @@ def test_status_check_reenables_scrape_button(cfg, db, spawned, path):
 
 
 def test_live_run_keeps_scrape_button_disabled(cfg, db, spawned):
-    with TestClient(create_app(cfg)) as client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         add_running(db, LIVE_PID, ago(hours=2))
         response = client.get("/scrape")
     button = response.text.split('hx-post="/scrape"')[1].split(">")[0]
@@ -226,7 +226,7 @@ def test_live_run_keeps_scrape_button_disabled(cfg, db, spawned):
 
 @pytest.mark.parametrize("path", ["/scrape/logs/clear", "/api/scrape/logs/clear"])
 def test_clear_history_removes_orphaned_runs_but_not_live_ones(cfg, db, spawned, path):
-    with TestClient(create_app(cfg)) as client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         orphan_id = add_running(db, DEAD_PID)
         live_id = add_running(db, LIVE_PID)
         assert client.post(path).status_code == 200
@@ -236,7 +236,7 @@ def test_clear_history_removes_orphaned_runs_but_not_live_ones(cfg, db, spawned,
 
 
 def test_api_status_poll_reaps_orphaned_run(cfg, db, spawned):
-    with TestClient(create_app(cfg)) as client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         run_id = add_running(db, DEAD_PID)
         assert client.get(f"/api/scrape/runs/{run_id}").json()["status"] == "failed"
 

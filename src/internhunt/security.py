@@ -11,6 +11,9 @@ password is checked.
 
 Open access (no password) is only allowed on a loopback address:
 `check_bind_address()` refuses to build an app that would listen anywhere else.
+
+`SameOriginMiddleware` keeps other web pages open in the user's browser from
+changing data here, or from reading it through a hostname of their own.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import base64
 import hashlib
 import ipaddress
 import secrets
+from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, PlainTextResponse
@@ -73,6 +77,55 @@ def check_bind_address(host: str | None, password: str | None) -> None:
         "variable (it is read from the environment only, not from config.yaml), "
         "or bind to 127.0.0.1."
     )
+
+
+# ------------------------------------------------------------ other web pages
+
+
+class SameOriginMiddleware:
+    """Refuse (403) requests that another web page makes through the user's browser.
+
+    - A request that can change something and names an Origin must come from this
+      app. Clients that send no Origin (curl, scripts) are not affected.
+    - Without a password the app is only for this computer, so the address in the
+      Host header must be a loopback one. That stops a page from pointing its own
+      domain at 127.0.0.1, and a public proxy in front of an app without password.
+    """
+
+    def __init__(self, app: ASGIApp, *, loopback_only: bool) -> None:
+        self.app = app
+        self.loopback_only = loopback_only
+
+    def _refusal(self, scope: Scope) -> str | None:
+        headers = Headers(scope=scope)
+        host = headers.get("host", "").lower()
+        try:
+            hostname = urlsplit(f"//{host}").hostname
+            origin = headers.get("origin")
+            origin_host = urlsplit(origin).netloc.lower() if origin else host
+        except ValueError:
+            return "Malformed Host or Origin header"
+        if self.loopback_only and not is_loopback_host(hostname):
+            return (
+                f"{host or 'This address'} is not this computer. To reach the app through "
+                "another name or a proxy, set INTERNHUNT_AUTH_PASSWORD."
+            )
+        # A WebSocket handshake is a GET, but the connection can do more than read.
+        reads = scope["type"] == "http" and scope["method"] in ("GET", "HEAD", "OPTIONS")
+        if not reads and origin_host != host:
+            return "Request from another website refused"
+        return None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refusal = self._refusal(scope) if scope["type"] in ("http", "websocket") else None
+        if refusal is None:
+            await self.app(scope, receive, send)
+        elif scope["type"] == "websocket":
+            await WebSocketClose(code=1008)(scope, receive, send)
+        elif scope["path"].startswith("/api/"):
+            await JSONResponse({"detail": refusal}, status_code=403)(scope, receive, send)
+        else:
+            await PlainTextResponse(refusal, status_code=403)(scope, receive, send)
 
 
 # ----------------------------------------------------------- HTTP Basic Auth

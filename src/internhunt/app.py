@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import FormData
 
-from internhunt import fake
+from internhunt import __version__, fake
 from internhunt.api import api_router
 from internhunt.config import Config, assets_dir, load_config
 from internhunt.db import (
@@ -49,7 +49,7 @@ from internhunt.scrape import (
     fail_stale_runs,
     start_scrape_via_subprocess,
 )
-from internhunt.security import BasicAuthMiddleware, check_bind_address
+from internhunt.security import BasicAuthMiddleware, SameOriginMiddleware, check_bind_address
 from internhunt.sources import ADAPTERS, SOURCE_LABELS
 
 
@@ -231,7 +231,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     app = FastAPI(
         title="InternHunt API",
-        version="0.1.0",
+        version=__version__,
         description=(
             "Personal internship finder. The web UI is server-rendered; every "
             "action it performs is also available as JSON here. "
@@ -240,8 +240,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     if cfg.auth_password:
-        # Outermost user middleware: it sees every request before routing.
+        # Sees every request before routing.
         app.add_middleware(BasicAuthMiddleware, password=cfg.auth_password)
+    app.add_middleware(SameOriginMiddleware, loopback_only=not cfg.auth_password)
     app.state.config = cfg
     app.state.db = Database(cfg.db_path)
 
@@ -260,6 +261,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         recent_filter_days=RECENT_FILTER_DAYS,
         recent_badge_days=RECENT_BADGE_DAYS,
         config=cfg,
+        app_version=__version__,
     )
     templates.env.filters.update(
         format_description=format_description,
@@ -372,7 +374,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "_import_result.html",
             {
                 "ok": True,
-                "message": "Ilan eklendi." if created else "Ilan mevcut kayitla birlestirildi.",
+                "message": "İlan eklendi." if created else "Bu ilan zaten kayıtlı.",
                 "listing": listing,
                 "created": created,
             },
@@ -405,17 +407,18 @@ def create_app(config: Config | None = None) -> FastAPI:
             status_code = 409
         except NoRunnableSources:
             message = (
-                "Çalıştırılabilir kaynak yok. config.yaml içinde sources "
-                "altından bir kaynak açın (youthall, kullanım şartları nedeniyle "
-                "varsayılan olarak kapalıdır)."
+                "Açık kaynak yok. config.yaml içindeki sources bölümünden en az "
+                "bir kaynak aç ve uygulamayı yeniden başlat."
             )
             status_code = 422
         except SpawnFailure as exc:
-            message = f"Alt süreç başlatılamadı: {exc}"
+            message = f"Tarama başlatılamadı: {exc}"
             status_code = 409
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)
-        name = "_scrape_panel.html" if _is_htmx(request) else "scrape.html"
-        return render(request, name, context, status_code=status_code)
+        if _is_htmx(request):
+            # HTMX ignores the body of an error response, and with it the message.
+            return render(request, "_scrape_panel.html", context)
+        return render(request, "scrape.html", context, status_code=status_code)
 
     @app.post("/scrape/logs/clear", response_class=HTMLResponse, include_in_schema=False)
     def scrape_clear_logs(request: Request) -> HTMLResponse:

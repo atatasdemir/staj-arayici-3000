@@ -75,7 +75,8 @@ def jsonld_objects(html: str | None, *, entity_encoded: bool = False) -> list[di
     objects: list[dict] = []
     for block in _JSONLD_RE.findall(html or ""):
         try:
-            data = json.loads(unescape(block) if entity_encoded else block)
+            # strict=False: some sites leave raw line breaks inside the texts.
+            data = json.loads(unescape(block) if entity_encoded else block, strict=False)
         except ValueError:
             continue
         for item in data if isinstance(data, list) else [data]:

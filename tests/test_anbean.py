@@ -36,7 +36,7 @@ def test_parse_cards_from_fixture():
     assert first.title != ""
     assert first.snippet != ""
     assert first.employment_type != ""
-    assert first.deadline is not None or True  # deadline may be None for some cards
+    assert first.deadline is not None
 
 
 def test_parse_cards_deadline_parsing():
@@ -102,7 +102,7 @@ def test_parse_detail_from_fixture():
     if cards:
         listing = parse_detail(html, cards[0].url)
         # Should not return None for valid detail pages
-        assert listing is not None or True
+        assert listing is not None
 
 
 def test_parse_detail_has_deadline():

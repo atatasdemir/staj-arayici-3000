@@ -50,6 +50,7 @@ SEARCH_BASE = f"{BASE_URL}/is-ilanlari"
 DEFAULT_QUERY = "stajyer mühendis"
 
 _LISTING_HREF_RE = re.compile(r'href="(https://www\.eleman\.net/is-ilani/[^"]+)"', re.I)
+_PAGE_TEXT_RE = re.compile(r'class="d-information">\s*<div[^>]*>(.*?)</div>', re.S | re.I)
 _CHUNK_SPLIT_RE = re.compile(r'(?=<div[^>]*id="ilan_id_\d+")')
 _CARD_TITLE_RE = re.compile(
     r'<h3[^>]*class="[^"]*\bc-showcase-box__title\b[^"]*"[^>]*>(.*?)</h3>', re.S | re.I
@@ -223,6 +224,11 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
         if m:
             title = _clean(m.group(1))
 
+    if not description:
+        # The page's own text; the meta description is only a short teaser.
+        m = _PAGE_TEXT_RE.search(html)
+        if m:
+            description = html_to_text(m.group(1))
     if not description:
         m = _META_DESC_RE.search(html)
         if m:

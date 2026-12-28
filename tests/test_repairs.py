@@ -79,3 +79,13 @@ def test_repairs_run_once(db):
     listing_id = _add(db, "Tasarım Stajyeri" + SUFFIX)
     db.init()  # a new database starts with every repair marked as done
     assert db.get_listing(listing_id)["title"].endswith("İş İlanları")
+
+
+def test_kariyernet_closing_date_is_no_longer_the_posting_date(db):
+    wrong = _add(db, "A", sources=["kariyernet"], posted_date="2027-01-05", deadline="2027-01-05")
+    right = _add(db, "B", sources=["kariyernet"], posted_date="2026-12-05", deadline="2027-01-05")
+    other = _add(db, "C", sources=["baykar"], posted_date="2027-01-05", deadline="2027-01-05")
+    _rerun(db)
+    dates = [db.get_listing(listing_id)["posted_date"] for listing_id in (wrong, right, other)]
+    assert dates == [None, "2026-12-05", "2027-01-05"]
+    assert db.get_listing(wrong)["deadline"] == "2027-01-05"

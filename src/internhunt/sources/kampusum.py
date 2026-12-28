@@ -36,6 +36,7 @@ from internhunt.sources.parsing import (
     jsonld_objects,
     posting_company,
     posting_employment_type,
+    parse_tr_date,
     posting_location,
 )
 from internhunt.text import fold
@@ -207,6 +208,11 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
         if m:
             description = _clean(m.group(1))
 
+    # The posting's own text is right where the two differ: validThrough looks
+    # generated (it was exactly 30 days after datePosted).
+    m = _CLOSING_DATE_RE.search(description)
+    deadline = (parse_tr_date(m.group(1)) if m else None) or deadline
+
     contact_email, contact_phone, _basvuru = extract_contacts(decoded_html, description)
 
     return Listing(
@@ -224,6 +230,9 @@ def parse_detail(html: str, page_url: str) -> Listing | None:
         company_url=company_url,
     )
 
+
+# "İlan Bitiş Tarihi: 10.12.2026"
+_CLOSING_DATE_RE = re.compile(r"İlan Bitiş Tarihi\s*:\s*(\d[^\n]*)")
 
 # "<span id="total-count">1</span> ilan bulundu"
 _TOTAL_COUNT_RE = re.compile(r'id="total-count"[^>]*>\s*(\d+)')

@@ -105,9 +105,6 @@ class Card:
     employment_type: str = ""
     city_id: str = ""
     city_name: str = ""
-    position_id: str = ""
-    company_id: str = ""
-    job_code: str = ""
     time: str = ""
 
 
@@ -240,9 +237,7 @@ def parse_detail(html: str, page_url: str) -> DetailData | None:
 
     company_url = ""
 
-    posted_date = _date_normalize(
-        closing_m.group(1) if closing_m else (last_m.group(1) if last_m else None)
-    )
+    posted_date = _date_normalize(last_m.group(1) if last_m else None)
     deadline = _date_normalize(closing_m.group(1) if closing_m else None)
 
     return DetailData(
@@ -300,6 +295,7 @@ class KariyerNetAdapter(SourceAdapter):
         super().__init__(http, log=log)
         # Both optional: without them every search is sent each run (tests).
         self.db = db
+        self._now = now
         self.pacer = SearchPacer(
             self.id,
             db if settings is not None else None,
@@ -457,7 +453,10 @@ class KariyerNetAdapter(SourceAdapter):
     def _detail_listing(self, card: Card) -> Listing:
         if self._details_blocked:
             return _listing_from_card(card)
-        if self.db is not None and self.db.has_description_for_url(card.url):
+        # Once the stored deadline has passed, look again: it may have been extended.
+        if self.db is not None and self.db.has_description_for_url(
+            card.url, open_on=self._now().date().isoformat()
+        ):
             return _listing_from_card(card)  # the upsert keeps the stored details
         try:
             response = self.http.get(card.url, no_retry=BLOCK_STATUSES)

@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from internhunt.config import Config, is_frozen, runtime_dir
+from internhunt.config import Config, is_frozen, load_config, runtime_dir
 from internhunt.db import Database, insert_listing_row, make_dedupe_key, utcnow
 from internhunt.sources import SOURCE_LABELS, get_adapter_class
 from internhunt.sources.base import HttpClient, Listing
@@ -145,7 +145,8 @@ def expire_missing(
     know whether they are still there. A source that never reads its full list
     (LinkedIn) is judged by time instead: `unseen_cutoffs` maps it to a
     timestamp, and listings last seen before that count as missing there, unless
-    their deadline is still ahead.
+    their deadline is still ahead. "manual" (a pasted link) is never scraped, so
+    it only counts while no scraped source has found the listing.
     """
     cutoffs = unseen_cutoffs or {}
     if not successful_sources and not cutoffs:
@@ -171,7 +172,7 @@ def expire_missing(
             (row["id"],)
             for row in candidates
             if row["id"] not in seen_ids
-            and (listing_sources := set(json.loads(row["sources"] or "[]")))
+            and (listing_sources := set(json.loads(row["sources"] or "[]")) - {"manual"})
             and all(missing_from(source, row) for source in listing_sources)
         ]
         conn.executemany("UPDATE listings SET status = 'expired' WHERE id = ?", missing)
@@ -671,6 +672,13 @@ def start_scrape_via_subprocess(
             "no enabled sources (config.yaml: sources; youthall ships disabled "
             "because of its ToS - enable it knowingly)"
         )
+
+    try:
+        # The subprocess reads the file again. If it was edited badly since this
+        # server started, say so here: the subprocess has nowhere to print to.
+        load_config()
+    except (ValueError, FileNotFoundError) as exc:
+        raise SpawnFailure(str(exc)) from exc
 
     run_id = db.insert_scrape_run(triggered_by, "running", utcnow())
     try:

@@ -88,7 +88,7 @@ def test_app_serves_templates_and_static_from_meipass(frozen, tmp_path: Path):
     (static / "app.css").write_text("/* css from bundle */", encoding="utf-8")
 
     cfg = replace(default_config(), db_path=tmp_path / "test.db", seed_demo_data=True)
-    with TestClient(create_app(cfg)) as client:
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         assert client.get("/listings").text == "template from bundle"
         assert client.get("/static/app.css").text == "/* css from bundle */"
         assert client.get("/sw.js").text == "// sw from bundle"
@@ -336,3 +336,66 @@ def test_browser_is_not_opened_if_the_server_never_comes_up(monkeypatch):
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: None)
     cli._wait_and_open_browser(1, timeout=0.05)
     assert opened == []
+
+
+# ----------------------------------------------------------- port already in use
+
+
+@pytest.fixture
+def taken_port(monkeypatch, frozen):
+    """Something else listens on the port; `answer` is the database it reports."""
+    state = SimpleNamespace(answer=None, opened=[], pauses=[])
+    monkeypatch.setattr(cli, "_something_answers", lambda host, port: True)
+    monkeypatch.setattr(cli, "_running_copy_db", lambda host, port: state.answer)
+    monkeypatch.setattr(cli.webbrowser, "open", state.opened.append)
+    monkeypatch.setattr("builtins.input", lambda prompt="": state.pauses.append(prompt))
+    return state
+
+
+@pytest.mark.parametrize("answer", ["/other/internhunt.db", None])
+def test_second_copy_does_not_start(taken_port, run_cli, frozen, capsys, answer):
+    taken_port.answer = answer
+    with pytest.raises(SystemExit) as stop:
+        run_cli()
+    assert stop.value.code == 1
+    assert taken_port.opened == []  # that page would show the other copy's data
+    assert len(taken_port.pauses) == 1  # a double-clicked window must stay readable
+    assert not (frozen.dir / "data").exists()  # no database, so no scrape either
+    out = capsys.readouterr().out
+    assert (answer or "port kullanımda") in out
+
+
+def test_same_copy_started_twice_opens_its_page(taken_port, run_cli, frozen):
+    taken_port.answer = str(load_config().db_path)
+    with pytest.raises(SystemExit) as stop:
+        run_cli()
+    assert stop.value.code == 0
+    assert (len(taken_port.opened), taken_port.pauses) == (1, [])
+
+
+def test_running_copy_reports_its_database(monkeypatch):
+    import http.server
+    import threading
+
+    class Health(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"db_path": "/a/internhunt.db"}')
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    with http.server.HTTPServer(("127.0.0.1", 0), Health) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        assert cli._running_copy_db("0.0.0.0", server.server_port) == "/a/internhunt.db"
+
+
+def test_broken_config_is_explained(frozen, run_cli, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    (tmp_path / "cli.yaml").write_text("port: abc\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as stop:
+        run_cli()
+    assert stop.value.code == 2
+    assert "port must be a number" in capsys.readouterr().out

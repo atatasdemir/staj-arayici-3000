@@ -11,7 +11,7 @@ on:
       - "scripts/**"
       - "tests/**"
       - "internhunt.spec"
-      - "config.example.yaml"
+      - "config*.yaml"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/windows-exe.yml"
@@ -21,7 +21,7 @@ on:
       - "scripts/**"
       - "tests/**"
       - "internhunt.spec"
-      - "config.example.yaml"
+      - "config*.yaml"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/windows-exe.yml"
@@ -70,7 +70,8 @@ jobs:
           $app = Start-Process "$folder\internhunt.exe" "serve --port 8123" -WorkingDirectory $folder -PassThru
           try {
             $base = "http://127.0.0.1:8123"
-            Invoke-RestMethod "$base/api/health" -MaximumRetryCount 30 -RetryIntervalSec 2
+            $health = Invoke-RestMethod "$base/api/health" -MaximumRetryCount 30 -RetryIntervalSec 2
+            if ($health.version -ne "${{ steps.version.outputs.version }}") { throw "wrong version: $($health.version)" }
             foreach ($path in "/", "/scrape", "/settings", "/static/app.css") {
               $response = Invoke-WebRequest "$base$path"
               Write-Host "$path -> $($response.StatusCode)"

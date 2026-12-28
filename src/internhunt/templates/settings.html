@@ -36,6 +36,7 @@
       <div><dt>İstekler arası bekleme</dt><dd>{{ pub.delay_seconds.min }}-{{ pub.delay_seconds.max }} sn (rastgele)</dd></div>
       <div><dt>Parola</dt><dd>{% if pub.auth_configured %}✓ tanımlı (<code>INTERNHUNT_AUTH_PASSWORD</code>){% else %}yok (yalnızca bu bilgisayardan erişim){% endif %}</dd></div>
       <div><dt>Adres</dt><dd><code>{{ pub.host }}:{{ pub.port }}</code></dd></div>
+      <div><dt>Sürüm</dt><dd>{{ app_version }}</dd></div>
       <div><dt>Veritabanı</dt><dd><code>{{ pub.db_path }}</code></dd></div>
       <div><dt>Yapılandırma dosyası</dt><dd><code>{{ pub.config_path or '(varsayılanlar)' }}</code></dd></div>
       <div><dt>Demo veri</dt><dd>{% if pub.seed_demo_data %}açık (yeni veritabanlarında){% else %}kapalı{% endif %}</dd></div>

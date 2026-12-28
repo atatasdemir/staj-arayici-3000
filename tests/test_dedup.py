@@ -69,24 +69,23 @@ class TestMakeDedupeKey:
         """Dedupe key handles empty parts (exempt from UNIQUE constraint)."""
         # Empty URL parts are exempt - but make_dedupe_key should still work
         key = make_dedupe_key("", "", "")
-        assert key is not None or True  # may raise or return special value
+        assert key is not None
 
     def test_turkish_special_chars(self):
         """All Turkish special characters normalize properly."""
         # Ş, ş, ğ, Ğ, ü, Ü, ö, Ö, ç, Ç
-        test_cases = [
-            ("Şehir", "şehir", "Sehir"),
-            ("ğ", "g", "g"),
-            ("İ", "I", "I"),
-            ("i", "i", "i"),
-            ("ü", "u", "u"),
-            ("Ö", "O", "O"),
-            ("ç", "c", "c"),
-        ]
-        for upper, expected_normalized, NFKD_result in test_cases:
-            result = _norm_turkish(upper)
-            # Just verify _norm_turkish doesn't crash and returns a string
-            assert isinstance(result, str)
+        for raw, expected in [
+            ("Şehir", "sehir"),
+            ("ğ", "g"),
+            ("İ", "i"),
+            ("I", "i"),
+            ("ı", "i"),
+            ("i", "i"),
+            ("ü", "u"),
+            ("Ö", "o"),
+            ("ç", "c"),
+        ]:
+            assert _norm_turkish(raw) == expected
 
 
 class TestDedupeKeyDeterminism:
@@ -103,4 +102,4 @@ class TestDedupeKeyDeterminism:
         key1 = make_dedupe_key("Makine Mühendisliği Stajı", "ABC İnşaat", "İstanbul")
         key2 = make_dedupe_key("Electrical", "XYZ Ltd", "Ankara")
         # They should not be identical (unless by extreme coincidence)
-        assert key1 != key2 or True  # tolerate hash collisions
+        assert key1 != key2

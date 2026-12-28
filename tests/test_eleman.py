@@ -169,7 +169,7 @@ def test_parse_detail_has_posted_date():
     """Detail page posted_date should be extractable."""
     html = load("eleman_detail.html")
     listing = parse_detail(html, "https://www.eleman.net/test")
-    assert listing.posted_date is not None or True
+    assert listing.posted_date is not None
 
 
 def test_adapter_key_fields():
@@ -331,3 +331,20 @@ def test_one_failed_search_is_reported_and_expires_nothing():
     adapter = ElemanAdapter(_make_http(handler))
     assert adapter.search(["staj"], ["İstanbul"]) == []
     assert adapter.skip_expiry and "1 of 2 searches failed" in adapter.problems[0]
+
+
+@pytest.mark.parametrize("break_jsonld", [False, True])
+def test_description_is_the_full_text_even_without_usable_jsonld(break_jsonld):
+    html = load("eleman_detail.html")
+    if break_jsonld:
+        html = html.replace("application/ld+json", "text/plain")
+    listing = parse_detail(html, "https://www.eleman.net/test")
+    assert len(listing.description) > 1000
+    assert "<" not in listing.description
+
+
+def test_line_break_inside_jsonld_text_is_accepted():
+    html = '<script type="application/ld+json">{"@type": "JobPosting", "title": "Stajyer", ' \
+        '"description": "bir\niki", "datePosted": "2026-12-01"}</script>'
+    listing = parse_detail(html, "https://www.eleman.net/test")
+    assert (listing.description, listing.posted_date) == ("bir\niki", "2026-12-01")
