@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from internhunt.formatting import days_left_label, days_until, format_date, format_datetime
-from internhunt.sections import COMPANY_GROUP_MIN, group_listings, section_key
+from internhunt.sections import COMPANY_GROUP_MIN, FRESH_DAYS, group_listings, section_key
 
 TODAY = date(2026, 12, 21)
 
@@ -16,7 +16,6 @@ def _listing(**fields) -> dict:
     base = {
         "kind": "listing",
         "status": "new",
-        "starred": False,
         "relevant": True,
         "relevance": 5,
         "deadline": "",
@@ -36,7 +35,6 @@ def _listing(**fields) -> dict:
         ({"deadline": "2026-12-20"}, "closed"),
         ({"deadline": "yakında"}, "match"),
         ({"deadline": None}, "match"),
-        ({"starred": True}, "saved"),
         ({"status": "saved"}, "saved"),
         # A saved listing about to close is the most urgent one of all ...
         ({"status": "saved", "deadline": "2026-12-22"}, "closing"),
@@ -44,7 +42,7 @@ def _listing(**fields) -> dict:
         ({"status": "saved", "deadline": "2026-12-01"}, "saved"),
         ({"status": "applied", "deadline": "2026-12-22"}, "applied"),
         ({"status": "interview"}, "applied"),
-        ({"status": "rejected", "starred": True}, "closed"),
+        ({"status": "rejected"}, "closed"),
         ({"status": "ignored"}, "closed"),
         ({"status": "expired"}, "closed"),
         ({"kind": "page_change", "relevance": None}, "watch"),
@@ -103,9 +101,9 @@ def test_few_or_unnamed_listings_are_not_grouped():
     assert all(company == "" for company, _ in _rows(section))
 
 
-def test_starred_listing_stays_outside_its_company_group():
+def test_saved_listing_stays_outside_its_company_group():
     items = _many(COMPANY_GROUP_MIN + 1, deadline="2026-12-24")
-    items[2]["starred"] = True
+    items[2]["status"] = "saved"
     [section] = group_listings(items, TODAY)
     assert _rows(section) == [("Baykar", [1, 2, 4, 5, 6, 7]), ("", [3])]
 
@@ -118,8 +116,31 @@ def test_group_shows_its_nearest_deadline():
     assert (group["deadline"], group["same_deadline"]) == ("2027-01-15", False)
 
 
-def test_a_group_alone_in_its_section_is_open():
+def test_a_group_is_open_only_when_nothing_else_is_on_the_page():
     assert group_listings(_many(), TODAY)[0]["entries"][0]["open"] is True
+    sections = group_listings([*_many(), _listing(id=50, status="applied")], TODAY)
+    assert sections[0]["entries"][0]["open"] is False
+
+
+def test_new_arrivals_have_their_own_section_with_clear_matches_first():
+    def seen(days, **fields):
+        return _listing(first_seen=(datetime.now(timezone.utc) - timedelta(days=days)).isoformat(), **fields)
+
+    items = [
+        seen(0, id=1, relevance=0),
+        seen(1, id=2),
+        seen(FRESH_DAYS + 1, id=3),
+        seen(0, id=4, status="saved"),
+        seen(0, id=5, relevant=False),
+        seen(0, id=6, deadline=TODAY.isoformat()),
+    ]
+    groups = {g["key"]: [i["id"] for i in g["listings"]] for g in group_listings(items, TODAY)}
+    assert groups == {"closing": [6], "fresh": [2, 1], "match": [3], "saved": [4], "irrelevant": [5]}
+
+
+def test_page_changes_come_before_the_listings():
+    items = [_listing(id=1), _listing(id=2, kind="page_change", relevance=None)]
+    assert [g["key"] for g in group_listings(items, TODAY)] == ["watch", "match"]
 
 
 @pytest.mark.parametrize("fields", [{"status": "applied"}, {"status": "saved"}])
@@ -133,7 +154,7 @@ def test_page_folds_a_company_group(client):
     for i in range(COMPANY_GROUP_MIN):
         db.insert_listing({"title": f"Makine Stajyeri {i}", "company": "Baykar", "deadline": "2099-01-15"})
     text = client.get("/listings").text
-    assert text.count('data-keep-open="company-match-baykar"') == 1
+    assert text.count('data-keep-open="company-fresh-baykar"') == 1
     assert f'<span class="count">{COMPANY_GROUP_MIN} ilan</span>' in text
     assert text.count('<article class="card">') == len(client.get("/api/listings").json()["items"])
 
@@ -183,9 +204,9 @@ def test_deadline_sort_puts_missing_deadlines_last(client):
 
 def test_partial_names_active_filters(client):
     text = client.get(
-        "/listings", params={"city": "Kocaeli", "starred": "true"}, headers={"HX-Request": "true"}
+        "/listings", params={"city": "Kocaeli", "show_irrelevant": "true"}, headers={"HX-Request": "true"}
     ).text
-    assert "Filtre: Kocaeli, Yıldızlı" in text
+    assert "Filtre: Kocaeli, Alakasızlar dahil" in text
 
 
 def test_best_matches_come_first_inside_a_company_group():

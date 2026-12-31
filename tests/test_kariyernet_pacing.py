@@ -12,9 +12,10 @@ import pytest
 
 from internhunt.config import KariyerNetSettings
 from internhunt.db import Database
+from internhunt.relevance import RelevanceRules
 from internhunt.scrape import upsert_listing
 from internhunt.sources.base import HttpClient, SourceError
-from internhunt.sources.kariyernet import KariyerNetAdapter
+from internhunt.sources.kariyernet import MAX_DETAILS_PER_RUN, KariyerNetAdapter
 from internhunt.sources.pacing import STATE_BLOCKED_UNTIL
 
 KEYWORDS = ["makine", "otomotiv", "tasarım"]
@@ -58,10 +59,12 @@ class Site:
         return httpx.Response(self.detail_status, text=DETAIL)
 
 
-def make(db, site, *, budget=2, cooldown=20.0, now=NOW) -> KariyerNetAdapter:
+def make(db, site, *, budget=2, cooldown=20.0, now=NOW, searches=(), rules=None) -> KariyerNetAdapter:
     http = HttpClient(0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(site))
-    settings = KariyerNetSettings(max_searches_per_run=budget, cooldown_hours=cooldown)
-    return KariyerNetAdapter(http, db=db, settings=settings, now=lambda: now)
+    settings = KariyerNetSettings(
+        max_searches_per_run=budget, cooldown_hours=cooldown, searches=searches
+    )
+    return KariyerNetAdapter(http, db=db, settings=settings, rules=rules, now=lambda: now)
 
 
 def test_runs_cover_every_search_before_repeating_any(db):
@@ -158,3 +161,46 @@ def test_detail_is_read_again_once_the_deadline_has_passed(db, deadline, request
     again = Site()
     make(db, again).search(KEYWORDS, CITIES)
     assert len(again.details) == requests
+
+
+def _cards(*titles: str) -> str:
+    return "".join(
+        f'<div data-test="ad-card"><a data-test="ad-card-item" href="/is-ilani/{number}">'
+        f'<span data-test="ad-card-title">{title}</span></a></div>'
+        for number, title in enumerate(titles)
+    )
+
+
+def test_only_a_few_job_pages_are_opened_best_titles_first(db):
+    titles = ["Stajyer"] * 20 + ["Pazarlama Stajyeri", "Makine Mühendisliği Stajyeri"]
+    page = _cards(*titles)
+    opened = []
+    for _ in range(2):
+        site = Site(default=page)
+        found = make(db, site, rules=RelevanceRules()).search(KEYWORDS, CITIES)
+        assert len(found) == len(titles)  # the others are stored from their card
+        assert len(site.details) == MAX_DETAILS_PER_RUN
+        opened += site.details
+        for item in found:
+            item.company = item.url  # one row each
+            upsert_listing(db, item, "kariyernet")
+    assert opened[0] == "/is-ilani/21"
+    assert len(set(opened)) == 2 * MAX_DETAILS_PER_RUN  # the next run opens other pages
+    assert "/is-ilani/20" not in opened  # no description could make this one relevant
+
+
+def test_own_search_list_replaces_keywords_and_cities(db):
+    searches = (("stajyer", "İstanbul"), ("yaz stajı", "Kocaeli"))
+    site = Site()
+    adapter = make(db, site, budget=9, searches=searches)
+    adapter.search(KEYWORDS, CITIES)
+    assert sorted(site.searches) == [("stajyer", "34"), ("stajyer", "82"), ("yaz stajı", "41")]
+    assert adapter.skip_expiry is False
+
+
+def test_searches_for_a_city_without_an_id_are_reported(db):
+    site = Site()
+    adapter = make(db, site, budget=9, searches=(("staj", "Atlantis"), ("staj", "Kocaeli")))
+    adapter.search(KEYWORDS, CITIES)
+    assert "Atlantis" in adapter.problems[0]
+    assert site.searches[1:] == [("staj", "41")]  # after one lookup of the unknown city

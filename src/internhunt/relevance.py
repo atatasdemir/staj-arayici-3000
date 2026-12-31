@@ -19,9 +19,8 @@ Scoring (title terms weigh most, the description only adds evidence):
 - technician titles (teknisyen, tekniker) without "mühendis" stay "unsure" at best.
 
 A listing scoring below ``threshold`` (config ``relevance.threshold``, default 0)
-is *irrelevant* and hidden from the default listing view. Page-change entries,
-starred listings, and listings the user has acted on (saved, applied,
-interview, rejected) are never hidden, whatever their score.
+is *irrelevant* and hidden from the default listing view. Page-change entries
+and listings the user has acted on (saved, applied, interview, rejected) are never hidden, whatever their score.
 
 Matching is done on Turkish-folded text (İ/ı/ş/ğ/ü/ö/ç -> ASCII, casefolded).
 A term matches at the start of a word, so Turkish suffixes still match
@@ -374,7 +373,6 @@ def annotate(listing: dict, rules: RelevanceRules) -> dict:
     listing["relevant"] = (
         not rules.enabled
         or result.score >= rules.threshold
-        or bool(listing.get("starred"))
         or listing.get("status") in PROTECTED_STATUSES
     )
     return listing

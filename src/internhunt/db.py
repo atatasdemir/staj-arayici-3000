@@ -40,7 +40,7 @@ STATUS_LABELS: dict[str, str] = {
     "applied": "Başvuruldu",
     "interview": "Görüşme",
     "rejected": "Reddedildi",
-    "ignored": "Görmezden gelindi",
+    "ignored": "Gizlendi",
     "expired": "Süresi doldu",
 }
 
@@ -160,18 +160,11 @@ def parse_listing_filters(params) -> dict:
 
     Accepts Starlette QueryParams or FormData. `source` may be repeated; the
     others are single values.
-    `starred` is tri-state: absent -> None (no filter), "true" -> True, "false" -> False.
     """
 
     def text(key: str) -> str:
         value = params.get(key)
         return value.strip() if isinstance(value, str) else ""
-
-    def tri(key: str) -> bool | None:
-        value = params.get(key)
-        if value is None:
-            return None
-        return str(value).strip().lower() in ("1", "true", "on", "yes")
 
     status = text("status")
     return {
@@ -179,9 +172,7 @@ def parse_listing_filters(params) -> dict:
         "source": [source for source in params.getlist("source") if source],
         "city": text("city"),
         "status": status or None,
-        "new_only": bool(tri("new_only")),
-        "starred": tri("starred"),
-        "show_irrelevant": bool(tri("show_irrelevant")),
+        "show_irrelevant": text("show_irrelevant").lower() in ("1", "true", "on", "yes"),
         "sort": text("sort") or "first_seen",
         "order": text("order") or "desc",
     }
@@ -205,7 +196,7 @@ def row_to_listing(row: sqlite3.Row) -> dict:
     listing = dict(row)
     for field_name in _JSON_FIELDS:
         listing[field_name] = json.loads(listing.get(field_name) or "[]")
-    listing["starred"] = bool(listing["starred"])
+    del listing["starred"]  # replaced by the status "saved" (repairs.py)
     return listing
 
 
@@ -254,7 +245,6 @@ def insert_listing_row(conn: sqlite3.Connection, data: dict) -> int:
         "last_seen": data.get("last_seen", now),
         "status": data.get("status", "new"),
         "notes": data.get("notes", ""),
-        "starred": 1 if data.get("starred") else 0,
     }
     columns = ", ".join(row)
     placeholders = ", ".join(f":{name}" for name in row)
@@ -396,9 +386,6 @@ class Database:
         source: Sequence[str] = (),
         city: str | None = None,
         status: str | None = None,
-        new_only: bool = False,
-        since: str | None = None,
-        starred: bool | None = None,
         kind: str | None = None,
         sort: str = "first_seen",
         order: str = "desc",
@@ -418,15 +405,6 @@ class Database:
         if status:
             clauses.append("status = ?")
             params.append(status)
-        if new_only:
-            clauses.append("status = 'new'")
-        if since:
-            clauses.append("first_seen >= ?")
-            params.append(since)
-        if starred is True:
-            clauses.append("starred = 1")
-        elif starred is False:
-            clauses.append("starred = 0")
         if kind:
             clauses.append("kind = ?")
             params.append(kind)
@@ -459,7 +437,6 @@ class Database:
         *,
         status: str | None = None,
         notes: str | None = None,
-        starred: bool | None = None,
         last_seen: str | None = None,
     ) -> dict | None:
         """Update mutable fields; returns the updated listing or None if missing."""
@@ -469,7 +446,6 @@ class Database:
             {
                 "status": status,
                 "notes": notes,
-                "starred": None if starred is None else int(starred),
                 "last_seen": last_seen,
             }
         )

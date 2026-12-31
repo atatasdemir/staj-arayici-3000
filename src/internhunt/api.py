@@ -44,7 +44,7 @@ CSV_COLUMNS = [
     "id", "kind", "title", "company", "location", "sources", "source_urls",
     "url", "apply_url", "posted_date", "deadline", "employment_type",
     "description", "contact_email", "contact_phone", "company_url",
-    "first_seen", "last_seen", "status", "notes", "starred", "relevance",
+    "first_seen", "last_seen", "status", "notes", "relevance",
 ]
 
 
@@ -60,9 +60,6 @@ def listing_filters(
     ] = None,
     city: Annotated[str | None, Query(description="city name; listings without a known city are included")] = None,
     status: StatusLiteral | None = None,
-    new_only: Annotated[bool, Query(description="only status=new")] = False,
-    since: Annotated[str | None, Query(description="only listings with first_seen since ISO timestamp")] = None,
-    starred: bool | None = None,
     show_irrelevant: Annotated[
         bool,
         Query(description="also return listings the relevance filter hides (score below relevance.threshold)"),
@@ -77,9 +74,6 @@ def listing_filters(
         "source": [source_id for source_id in source or [] if source_id],
         "city": city,
         "status": status,
-        "new_only": new_only,
-        "since": since,
-        "starred": starred,
         "show_irrelevant": show_irrelevant,
         "sort": sort,
         "order": order,
@@ -122,8 +116,6 @@ def api_export_csv(request: Request, filters: FiltersDep) -> Response:
             value = item[column]
             if column in ("sources", "source_urls"):
                 value = json.dumps(value, ensure_ascii=False)
-            elif column == "starred":
-                value = "1" if value else "0"
             elif column == "relevance" and value is None:
                 value = ""
             row.append(value if value is not None else "")
@@ -171,7 +163,6 @@ def api_patch_listing(
             listing_id,
             status=patch.status,
             notes=patch.notes,
-            starred=patch.starred,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -102,13 +102,11 @@ def test_insert_get_update_listing(db: Database):
     assert listing["sources"] == ["youthall", "kariyernet"]
     assert listing["source_urls"] == ["https://example.com/1"]
     assert listing["status"] == "new"
-    assert listing["starred"] is False
     assert listing["dedupe_key"] == "ford|makine staj|izmir"
     assert listing["first_seen"] and listing["last_seen"]
 
-    updated = db.update_listing(listing_id, status="applied", starred=True, notes="not alındı")
+    updated = db.update_listing(listing_id, status="applied", notes="not alındı")
     assert updated["status"] == "applied"
-    assert updated["starred"] is True
     assert updated["notes"] == "not alındı"
 
     assert db.get_listing(999_999) is None
@@ -153,7 +151,7 @@ def test_list_filters(db: Database):
                        "status": "new"})
     db.insert_listing({"title": "Tasarım Staj", "company": "Arçelik", "location": "İstanbul",
                        "sources": ["kariyernet"], "url": "https://a.example/2",
-                       "status": "applied", "starred": True})
+                       "status": "applied"})
     db.insert_listing({"title": "Mekanik Staj", "company": "ASELSAN", "location": "Ankara",
                        "sources": ["youthall", "anbean"], "url": "https://a.example/3",
                        "status": "new"})
@@ -164,9 +162,6 @@ def test_list_filters(db: Database):
     assert len(db.list_listings(source=["youthall", "kariyernet"])) == 3
     assert len(db.list_listings(city="Bursa")) == 1
     assert len(db.list_listings(status="new")) == 2
-    assert len(db.list_listings(new_only=True)) == 2
-    assert len(db.list_listings(starred=True)) == 1
-    assert len(db.list_listings(starred=False)) == 2
 
     by_title = db.list_listings(sort="title", order="asc")
     assert [item["title"] for item in by_title] == [
@@ -177,18 +172,15 @@ def test_list_filters(db: Database):
 
 
 def test_parse_listing_filters():
-    parsed = parse_listing_filters(QueryParams({"q": " staj ", "status": "new", "starred": "true"}))
+    parsed = parse_listing_filters(QueryParams({"q": " staj ", "status": "new", "show_irrelevant": "on"}))
     assert parsed["q"] == "staj"
     assert parsed["status"] == "new"
-    assert parsed["starred"] is True
-    assert parsed["new_only"] is False
+    assert parsed["show_irrelevant"] is True
     assert parsed["sort"] == "first_seen"
 
     empty = parse_listing_filters(QueryParams({}))
     assert empty["status"] is None
-    assert empty["starred"] is None
-    assert parse_listing_filters(QueryParams({"starred": "false"}))["starred"] is False
-    assert parse_listing_filters(QueryParams({"new_only": "on"}))["new_only"] is True
+    assert empty["show_irrelevant"] is False
 
 
 def test_scrape_status_and_log_tables(db: Database):

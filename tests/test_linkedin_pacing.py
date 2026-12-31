@@ -240,3 +240,16 @@ def test_settings_delay_is_used_between_searches(db):
     settings = LinkedInSettings(max_searches_per_run=3, search_delay_min=9, search_delay_max=9)
     LinkedInAdapter(http, db=db, settings=settings, now=lambda: NOW).search(KEYWORDS, CITIES)
     assert pauses.count(9) == 2  # before the 2nd and 3rd searches
+
+
+def test_own_search_list_replaces_keywords_and_cities(db):
+    recorder = Recorder()
+    http = HttpClient(0, 0, sleep=lambda _s: None, transport=httpx.MockTransport(recorder))
+    settings = LinkedInSettings(
+        max_searches_per_run=9,
+        search_delay_min=0,
+        search_delay_max=0,
+        searches=(("yaz stajı", "İstanbul"), ("stajyer", "Kocaeli")),
+    )
+    LinkedInAdapter(http, db=db, settings=settings, now=lambda: NOW).search(KEYWORDS, CITIES)
+    assert sorted(keyword for keyword, _ in recorder.searches) == ["stajyer", "yaz stajı"]

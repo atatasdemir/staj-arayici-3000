@@ -148,13 +148,12 @@ def test_upsert_merges_duplicates_across_sources(db: Database):
 
 def test_upsert_revives_expired_but_keeps_user_fields(db: Database):
     listing_id = upsert_listing(db, make_listing(), "youthall")
-    db.update_listing(listing_id, status="expired", notes="notlar", starred=True)
+    db.update_listing(listing_id, status="expired", notes="notlar")
 
     upsert_listing(db, make_listing(), "youthall")
     row = db.get_listing(listing_id)
     assert row["status"] == "new"  # seen again -> revived
     assert row["notes"] == "notlar"
-    assert row["starred"] is True
 
 
 def test_upsert_never_touches_workflow_status(db: Database):
@@ -212,9 +211,7 @@ def test_expire_never_deletes_and_skips_seen_rows(db: Database):
     assert db.count_listings() == 2  # nothing deleted
 
 
-@pytest.mark.parametrize(
-    "kept", [{"status": "saved"}, {"status": "ignored"}, {"starred": True}], ids=str
-)
+@pytest.mark.parametrize("kept", [{"status": "saved"}, {"status": "ignored"}], ids=str)
 def test_expire_keeps_what_the_user_chose(db: Database, kept):
     listing_id = _seed_listing(db, "kept", sources=["youthall"])
     db.update_listing(listing_id, **kept)

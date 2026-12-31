@@ -16,7 +16,7 @@
       {% if listing.deadline %}
       <div>
         <dt>Son başvuru</dt>
-        <dd>{{ listing.deadline | format_date }} <span class="days-left{% if left is not none and 0 <= left <= closing_soon_days %} is-soon{% endif %}">{{ listing.deadline | days_left_label }}</span></dd>
+        <dd>{{ listing.deadline | format_date }}{% if listing.status not in ('applied', 'interview') %} <span class="days-left{% if left is not none and 0 <= left <= closing_soon_days %} is-soon{% endif %}">{{ listing.deadline | days_left_label }}</span>{% endif %}</dd>
       </div>
       {% endif %}
       {% if listing.posted_date %}<div><dt>İlan tarihi</dt><dd>{{ listing.posted_date | format_date }}</dd></div>{% endif %}
@@ -34,11 +34,15 @@
       {% if listing.url and listing.url != listing.apply_url %}
       <a role="button" class="outline" href="{{ listing.url }}" target="_blank" rel="noopener">Orijinal ilanı aç ↗</a>
       {% endif %}
-      <button type="button" class="secondary outline" aria-pressed="{{ 'true' if listing.starred else 'false' }}"
-              hx-post="/listings/{{ listing.id }}/star" hx-include="[name=notes]"
+      {% if listing.status in restorable_statuses %}
+      {% set saved = listing.status == 'saved' %}
+      <button type="button" class="secondary outline" aria-pressed="{{ 'true' if saved else 'false' }}"
+              hx-post="/listings/{{ listing.id }}/status" hx-include="[name=notes]"
+              hx-vals='{"status": "{{ 'new' if saved else 'saved' }}"}'
               hx-target="#detail-content" hx-swap="outerHTML">
-        {{ '★ Yıldızlı' if listing.starred else '☆ Yıldızla' }}
+        {{ 'Kaydedildi ✓' if saved else 'Kaydet' }}
       </button>
+      {% endif %}
       <form hx-post="/listings/{{ listing.id }}/status" hx-include="[name=notes]"
             hx-target="#detail-content" hx-swap="outerHTML" hx-trigger="change">
         <label for="detail-status">Durum</label>

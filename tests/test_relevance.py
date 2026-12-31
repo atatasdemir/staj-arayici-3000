@@ -84,7 +84,7 @@ def test_description_bonus_is_capped():
 def test_protected_listings_are_never_hidden():
     base = {"title": "Marketing Intern", "description": "", "kind": "listing", "status": "new"}
     assert annotate(dict(base), RULES)["relevant"] is False
-    assert annotate(dict(base, starred=True), RULES)["relevant"] is True
+    assert annotate(dict(base, status="saved"), RULES)["relevant"] is True
     assert annotate(dict(base, status="applied"), RULES)["relevant"] is True
     page = annotate({"title": "x", "kind": "page_change"}, RULES)
     assert page["relevant"] is True and page["relevance"] is None
