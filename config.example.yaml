@@ -112,15 +112,38 @@ linkedin:
   cooldown_hours: 12
   posted_within_days: 14
   expire_unseen_days: 75
+  # The searches of this source, by city. Without this list it sends every one of
+  # `keywords` in every one of `cities`. A short list repeats each search sooner.
+  searches:
+    İstanbul:
+      - mechanical engineering intern
+      - stajyer mühendis
+      - otomotiv staj
+      - yaz stajı
+    Kocaeli:
+      - stajyer mühendis
+      - otomotiv staj
 
 # Kariyer.net pacing: each run sends at most `max_searches_per_run` keyword x city
 # searches (İstanbul counts as two cities there), the longest-waiting ones first.
+# At most 5 job pages are opened per run, best titles first.
 # After a refusal (HTTP 403) the site is left alone for `cooldown_hours`. Listings
 # not seen again for `expire_unseen_days` move to "Kapananlar" (0 = never).
 kariyernet:
   max_searches_per_run: 6
   cooldown_hours: 20
   expire_unseen_days: 30
+  searches:  # as for linkedin; İstanbul costs two requests here
+    İstanbul:
+      - stajyer
+      - yaz stajı
+      - stajyer mühendis
+      - otomotiv staj
+    Kocaeli:
+      - stajyer
+      - yaz stajı
+      - stajyer mühendis
+      - otomotiv staj
 
 # Career pages to watch for changes: {name, url, optional css_selector}.
 watchers:
@@ -144,11 +167,9 @@ watchers:
     url: https://kariyer.tusas.com/sky
   - name: Ford Otosan Yaz Stajı
     url: https://fordotosan.onenewone.com/
-
-reminders:
-  - name: Ulusal Staj Programı
-    url: https://ulusalstajprogrami.iskur.gov.tr
-    note: Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.
+  # Koç Group's talent program; the page says the 2027 calendar comes later.
+  - name: Koç Genç Yetenek
+    url: https://www.kocgencyetenek.com/
 
 # Insert demo listings + scrape history when the database file is first created.
 seed_demo_data: false

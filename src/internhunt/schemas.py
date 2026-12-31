@@ -35,7 +35,6 @@ class ListingOut(BaseModel):
     last_seen: str
     status: StatusLiteral
     notes: str
-    starred: bool
     relevance: int | None = Field(
         default=None,
         description="Fit for a mechanical engineering summer internship (relevance.py); null for page changes",
@@ -58,7 +57,6 @@ class ListingPatch(BaseModel):
 
     status: StatusLiteral | None = None
     notes: str | None = None
-    starred: bool | None = None
 
 
 class ListingImportIn(BaseModel):
@@ -111,7 +109,6 @@ class ConfigOut(BaseModel):
 
     keywords: list[str]
     cities: list[str]
-    reminders: list[dict]
     db_path: str
     catch_up_hours: int
     host: str

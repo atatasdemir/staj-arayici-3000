@@ -69,7 +69,7 @@ def test_the_copy_the_user_worked_with_survives(db):
 
 
 def test_two_copies_the_user_worked_with_are_left_alone(db):
-    _add(db, "Tasarım Stajyeri" + SUFFIX, starred=True)
+    _add(db, "Tasarım Stajyeri" + SUFFIX, status="applied")
     _add(db, "Tasarım Stajyeri", status="saved")
     _rerun(db)
     assert len(db.list_listings()) == 2
@@ -89,3 +89,15 @@ def test_kariyernet_closing_date_is_no_longer_the_posting_date(db):
     dates = [db.get_listing(listing_id)["posted_date"] for listing_id in (wrong, right, other)]
     assert dates == [None, "2026-12-05", "2027-01-05"]
     assert db.get_listing(wrong)["deadline"] == "2027-01-05"
+
+
+def test_a_star_becomes_the_saved_status(db):
+    ids = {status: _add(db, status, status=status) for status in ("new", "expired", "applied", "ignored")}
+    plain = _add(db, "plain")
+    with db.connection() as conn:
+        conn.execute("UPDATE listings SET starred = 1 WHERE id <> ?", (plain,))
+    _rerun(db)
+    assert {was: db.get_listing(i)["status"] for was, i in ids.items()} == {
+        "new": "saved", "expired": "saved", "applied": "applied", "ignored": "ignored",
+    }  # fmt: skip
+    assert db.get_listing(plain)["status"] == "new"

@@ -21,8 +21,9 @@ Site facts (verified live during milestone 3; fixtures in tests/fixtures/):
   data-test="qualifications-and-job-description", data-test="apply-button".
 - Pacing (config ``kariyernet:``, see pacing.py): on 25 Dec 2026 the site began to
   answer the first search with 403 after ten good runs. A run now sends at most
-  ``max_searches_per_run`` searches, skips the detail page of postings already
-  stored with a description, and stops for ``cooldown_hours`` after a 403/429.
+  ``max_searches_per_run`` searches and opens at most ``MAX_DETAILS_PER_RUN``
+  job pages, best titles first and none for postings already stored with a
+  description. It stops for ``cooldown_hours`` after a 403/429.
 - Contacts: not exposed in the job text — extraction runs only over the
   description text and honestly returns empty when nothing is found.
 """
@@ -34,6 +35,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
+from internhunt.relevance import RelevanceRules, can_be_relevant, score
 from internhunt.sources.base import (
     HttpStatusError,
     Listing,
@@ -51,6 +53,10 @@ SEARCH_URL = f"{BASE_URL}/is-ilanlari"
 # Search query params (verified from fixture links: /is-ilanlari?kw=...&cp=1 and ?ct=...).
 SEARCH_KEYWORD_PARAM = "kw"
 SEARCH_CITY_PARAM = "ct"
+
+# Job pages opened per run. The rest are stored from their card and get a turn in a
+# later run. A broad search ("stajyer") can return fifty new postings at once.
+MAX_DETAILS_PER_RUN = 5
 
 # The site refusing this client. Never retried and never worked around.
 BLOCK_STATUSES = frozenset({403, 429})
@@ -290,11 +296,20 @@ class KariyerNetAdapter(SourceAdapter):
     id = "kariyernet"
 
     def __init__(
-        self, http, log=None, db=None, settings=None, now=utc_now, shuffle=random.shuffle
+        self,
+        http,
+        log=None,
+        db=None,
+        settings=None,
+        rules: RelevanceRules | None = None,
+        now=utc_now,
+        shuffle=random.shuffle,
     ) -> None:
         super().__init__(http, log=log)
         # Both optional: without them every search is sent each run (tests).
         self.db = db
+        self.searches = settings.searches if settings is not None else ()
+        self.rules = rules
         self._now = now
         self.pacer = SearchPacer(
             self.id,
@@ -305,6 +320,8 @@ class KariyerNetAdapter(SourceAdapter):
             shuffle=shuffle,
         )
         self._details_blocked = False
+        self._details_fetched = 0
+        self._details_skipped = 0
 
     def search(self, keywords: list[str], locations: list[str]) -> list[Listing]:
         """Return listings matching the configured keywords and locations."""
@@ -313,6 +330,8 @@ class KariyerNetAdapter(SourceAdapter):
 
         self.pacer.start_run()
         self._details_blocked = False
+        self._details_fetched = 0
+        self._details_skipped = 0
         self.skip_expiry = False
         until = self.pacer.blocked_until()
         if until is not None:
@@ -327,7 +346,10 @@ class KariyerNetAdapter(SourceAdapter):
         cards = self._search_cards(keywords, locations)
         listings: list[Listing] = []
         dropped = 0
-        for card in cards.values():
+        ordered = list(cards.values())
+        if self.rules is not None:
+            ordered.sort(key=lambda card: -score(card.title, rules=self.rules).score)
+        for card in ordered:
             # Judge by the card first, so full-time roles cost no detail request.
             # A card with no parsed title is judged after its detail is loaded.
             if card.title and not has_internship_signal(card.title, card.employment_type):
@@ -341,6 +363,12 @@ class KariyerNetAdapter(SourceAdapter):
                 continue
             listings.append(listing)
 
+        if self._details_skipped:
+            self.log(
+                f"{self._details_skipped} card(s) stored without opening their page "
+                f"(off-topic title, or over {MAX_DETAILS_PER_RUN} pages this run)",
+                "info",
+            )
         self.log(
             f"{len(cards)} raw card(s), {dropped} dropped as non-internship, "
             f"{len(listings)} kept",
@@ -356,12 +384,10 @@ class KariyerNetAdapter(SourceAdapter):
         """
         cards: dict[str, Card] = {}
         try:
-            city_ids = self._resolve_cities(keywords[0], locations)
+            all_pairs = self._all_searches(keywords, locations)
         except SourceError as exc:
             self._note_block(exc)
             raise
-        # One request per city id: a single `ct` is the only form seen on the site.
-        all_pairs = [(keyword, city_id) for keyword in keywords for city_id in city_ids or [""]]
         pairs = self.pacer.pick(all_pairs)
         narrowed = len(pairs) < len(all_pairs)
         if narrowed:
@@ -403,6 +429,25 @@ class KariyerNetAdapter(SourceAdapter):
                 "site blocked us, or keywords/cities are too narrow"
             )
         return cards
+
+    def _all_searches(self, keywords: list[str], locations: list[str]) -> list[tuple[str, str]]:
+        """Every (keyword, city id) this source may send, over several runs.
+
+        One request per city id: a single `ct` is the only form seen on the site.
+        """
+        if not self.searches:
+            city_ids = self._resolve_cities(keywords[0], locations)
+            return [(keyword, city_id) for keyword in keywords for city_id in city_ids or [""]]
+        by_city: dict[str, list[str]] = {}
+        for keyword, city in self.searches:
+            by_city.setdefault(city, []).append(keyword)
+        # A city without an id is reported and left out, not searched nationwide.
+        return [
+            (keyword, city_id)
+            for city, terms in by_city.items()
+            for city_id in self._resolve_cities(terms[0], [city])
+            for keyword in terms
+        ]
 
     def _note_block(self, exc: SourceError) -> bool:
         """Whether the site refused us; if so, no more requests until the cooldown ends."""
@@ -458,6 +503,14 @@ class KariyerNetAdapter(SourceAdapter):
             card.url, open_on=self._now().date().isoformat()
         ):
             return _listing_from_card(card)  # the upsert keeps the stored details
+        if self.rules is not None:
+            if (
+                self._details_fetched >= MAX_DETAILS_PER_RUN
+                or not can_be_relevant(card.title, self.rules)
+            ):
+                self._details_skipped += 1
+                return _listing_from_card(card)
+            self._details_fetched += 1
         try:
             response = self.http.get(card.url, no_retry=BLOCK_STATUSES)
         except SourceError as exc:

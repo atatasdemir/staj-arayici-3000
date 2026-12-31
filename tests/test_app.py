@@ -8,6 +8,7 @@ import os
 import re
 import sys
 from dataclasses import replace
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -91,25 +92,60 @@ def test_notes_form_saves_notes(client):
     assert client.get("/api/listings/1").json()["notes"] == "ARA — referans var"
 
 
-def test_star_toggle_from_list(client):
-    before = client.get("/api/listings/1").json()["starred"]
-    response = client.post(
-        "/listings/1/star",
-        headers={"HX-Request": "true", "HX-Target": "listing-list"},
-    )
-    assert response.status_code == 200
-    assert 'class="cards"' in response.text  # list partial, not the page shell
-    after = client.get("/api/listings/1").json()["starred"]
-    assert after is (not before)
+def _add_new(client, **fields) -> int:
+    return client.app.state.db.insert_listing({"title": "Makine Stajyeri", "company": "C", **fields})
 
 
-def test_star_toggle_from_detail(client):
-    response = client.post(
-        "/listings/1/star",
-        headers={"HX-Request": "true", "HX-Target": "detail-content"},
-    )
-    assert response.status_code == 200
-    assert 'id="detail-content"' in response.text
+@pytest.mark.parametrize("was", ["new", "saved"])
+def test_hiding_a_card_can_be_undone(client, was):
+    listing_id = _add_new(client, status=was)
+    status = lambda: client.app.state.db.get_listing(listing_id)["status"]  # noqa: E731
+    form = {"q": "makine", "status": "", "source": ["youthall", ""]}  # the filter form comes along
+    hidden = client.post(f"/listings/{listing_id}/hide", data=form, headers={"HX-Request": "true"}).text
+    assert status() == "ignored"
+    assert "<html" not in hidden and "“Makine Stajyeri” gizlendi" in hidden
+    assert "Filtre: “makine”, Youthall" in hidden
+    assert f'hx-vals=\'{{"was": "{was}"}}\'' in hidden
+
+    back = client.post(f"/listings/{listing_id}/unhide", data={**form, "was": was}).text
+    assert status() == was
+    assert "gizlendi" not in back
+
+
+def test_only_undecided_cards_can_be_hidden(client):
+    applied = _add_new(client, status="applied")
+    client.post(f"/listings/{applied}/hide")
+    assert client.app.state.db.get_listing(applied)["status"] == "applied"
+    client.post(f"/listings/{applied}/unhide", data={"was": "new"})
+    assert client.app.state.db.get_listing(applied)["status"] == "applied"
+    page = client.get("/listings").text
+    assert f"/listings/{applied}/hide" not in page
+    assert client.post("/listings/99999/hide").status_code == 404
+    assert client.post("/listings/99999/unhide").status_code == 404
+
+
+def test_hidden_cards_offer_to_come_back(client):
+    hidden = _add_new(client, status="ignored")
+    assert f"/listings/{hidden}/unhide" in client.get("/listings").text
+    client.post(f"/listings/{hidden}/unhide", data={"was": "applied"})  # not a state it can come from
+    assert client.app.state.db.get_listing(hidden)["status"] == "new"
+
+
+def test_save_button_on_the_detail_page(client):
+    listing_id = _add_new(client)
+    assert 'hx-vals=\'{"status": "saved"}\'' in client.get(f"/listings/{listing_id}").text
+    client.post(f"/listings/{listing_id}/status", data={"status": "saved"})
+    text = client.get(f"/listings/{listing_id}").text
+    assert "Kaydedildi ✓" in text and 'hx-vals=\'{"status": "new"}\'' in text
+
+
+def test_no_countdown_once_applied(client):
+    deadline = (date.today() + timedelta(days=2)).isoformat()
+    open_id = _add_new(client, deadline=deadline)
+    applied_id = _add_new(client, title="Üretim Stajyeri", deadline=deadline, status="applied")
+    assert "2 gün kaldı" in client.get(f"/listings/{open_id}").text
+    assert "2 gün kaldı" not in client.get(f"/listings/{applied_id}").text
+    assert "2 gün kaldı" not in client.get("/listings", params={"q": "üretim", "status": "applied"}).text
 
 
 def test_scrape_page_shows_history_and_errors(client):
@@ -157,7 +193,7 @@ def test_api_listings_returns_all_fields(client):
         "id", "kind", "title", "company", "location", "sources", "source_urls",
         "url", "apply_url", "posted_date", "deadline", "employment_type",
         "description", "contact_email", "contact_phone", "company_url",
-        "first_seen", "last_seen", "status", "notes", "starred",
+        "first_seen", "last_seen", "status", "notes",
     ):
         assert field in item
 
@@ -179,8 +215,6 @@ def test_api_listings_filters(client):
     assert by_city["total"] >= 1
     assert all("Ankara" in item["location"] for item in by_city["items"])
 
-    new_only = client.get("/api/listings", params={"new_only": "true"}).json()
-    assert all(item["status"] == "new" for item in new_only["items"])
 
 
 def test_listings_page_several_sources(client):
@@ -189,10 +223,10 @@ def test_listings_page_several_sources(client):
     assert "Filtre: Youthall, LinkedIn" in page
     assert "source=youthall&amp;source=linkedin" in page  # CSV link keeps both
 
-    # Starring re-renders the list with the same sources.
+    # Hiding re-renders the list with the same sources.
     form = {"source": ["youthall", "linkedin"]}
-    starred = client.post("/listings/1/star", data=form, headers={"HX-Request": "true"}).text
-    assert "Filtre: Youthall, LinkedIn" in starred
+    hidden = client.post("/listings/1/hide", data=form, headers={"HX-Request": "true"}).text
+    assert "Filtre: Youthall, LinkedIn" in hidden
 
 
 def test_api_listing_detail_and_404(client):
@@ -507,22 +541,6 @@ def test_detail_page_has_distinct_sections(client):
 
 
 @pytest.mark.parametrize("path", ["/listings", "/listings/1", "/scrape", "/settings"])
-def test_reminder_banner_is_gone(config, path):
-    from fastapi.testclient import TestClient
-
-    cfg = replace(
-        config,
-        reminders=[{"name": "İŞKUR Gençlik Programı", "url": "https://www.iskur.gov.tr"}],
-    )
-    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as c:
-        response = c.get(path)
-    assert response.status_code == 200
-    assert "İŞKUR Gençlik Programı" not in response.text
-    assert "iskur.gov.tr" not in response.text
-    assert "dismiss-reminders" not in response.text
-
-
-@pytest.mark.parametrize("path", ["/listings", "/listings/1", "/scrape", "/settings"])
 def test_layout_renders_header_and_dark_mode_toggle(client, path):
     text = client.get(path).text
     head = text.split("</head>")[0]
@@ -823,27 +841,23 @@ def test_listings_responses_are_not_cached(client):
         assert response.headers["vary"] == "HX-Request"
 
 
-def test_star_and_status_keep_the_note_being_typed(client):
-    client.post("/listings/1/star", data={"notes": "yarım not"}, headers={"HX-Target": "detail-content"})
-    assert client.get("/api/listings/1").json()["notes"] == "yarım not"
-    client.post("/listings/1/status", data={"status": "saved", "notes": "tam not"})
-    assert client.get("/api/listings/1").json()["notes"] == "tam not"
-    client.post("/listings/1/star", data={}, headers={"HX-Target": "listing-list"})  # no note box there
-    assert client.get("/api/listings/1").json()["notes"] == "tam not"
-    text = client.get("/listings/1").text
-    assert text.count('hx-include="[name=notes]"') == 2
+def test_save_and_status_keep_the_note_being_typed(client):
+    listing_id = _add_new(client)
+    client.post(f"/listings/{listing_id}/status", data={"status": "saved", "notes": "tam not"})
+    assert client.app.state.db.get_listing(listing_id)["notes"] == "tam not"
+    client.post(f"/listings/{listing_id}/hide")  # no note box on a card
+    client.post(f"/listings/{listing_id}/unhide", data={"was": "saved"})
+    assert client.app.state.db.get_listing(listing_id)["notes"] == "tam not"
+    assert client.get(f"/listings/{listing_id}").text.count('hx-include="[name=notes]"') == 2
 
 
-def test_recent_filter_and_badge(client):
-    db = client.app.state.db
-    db.insert_listing({"title": "Makine Stajyeri Taze", "company": "C"})
-    old = {"first_seen": "2026-01-01T00:00:00+00:00"}
-    db.insert_listing({"title": "Makine Stajyeri Eski", "company": "C", **old})
-    text = client.get("/listings", params={"recent": "true"}).text
-    assert "Makine Stajyeri Taze" in text and "Makine Stajyeri Eski" not in text
-    assert "Yeni eklendi" in text and "Filtre: Son 7 gün" in text and "since=" in text
-    old_only = client.get("/listings", params={"q": "eski makine"}).text
-    assert "1 Oca 2026 eklendi" in old_only and "Yeni eklendi" not in old_only
+def test_new_badge_is_left_out_where_the_section_says_it(client):
+    _add_new(client, title="Makine Stajyeri Taze")
+    _add_new(client, title="Makine Stajyeri Eski", first_seen="2026-01-01T00:00:00+00:00")
+    text = client.get("/listings", params={"q": "makine stajyeri"}).text
+    assert text.index("Yeni gelenler") < text.index("Makine Stajyeri Taze") < text.index("Makine Stajyeri Eski")
+    assert "Yeni eklendi" not in text
+    assert "1 Oca 2026 eklendi" in text
 
 
 def test_scrape_button_shows_why_nothing_started(client, app):
@@ -876,3 +890,11 @@ def test_config_problems_are_shown_with_the_sources(config):
         for path in ("/settings", "/scrape"):
             page = c.get(path).text
             assert "x diye bir ayar yok" in page and "<code>tusas</code>" in page
+
+
+def test_settings_page_lists_a_sources_own_searches(config):
+    cfg = replace(config, linkedin=replace(config.linkedin, searches=(("yaz stajı", "Kocaeli"),)))
+    with TestClient(create_app(cfg), base_url="http://127.0.0.1") as c:
+        page = c.get("/settings").text
+    assert "LinkedIn aramaları" in page and "yaz stajı · Kocaeli" in page
+    assert "Kariyer.net aramaları" not in page

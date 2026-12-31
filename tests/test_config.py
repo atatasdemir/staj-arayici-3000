@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,8 +28,6 @@ def test_defaults_have_spec_values():
     assert cfg.catch_up_hours == 20
     assert cfg.host == "127.0.0.1"
     assert cfg.db_path == project_root() / "data" / "internhunt.db"
-    assert cfg.reminders[0]["name"] == "Ulusal Staj Programı"
-    assert cfg.reminders[0]["url"] == "https://ulusalstajprogrami.iskur.gov.tr"
 
 
 def test_empty_yaml_file_falls_back_to_defaults(tmp_path: Path):
@@ -131,9 +130,12 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
         "cooldown_hours": 12.0,
         "posted_within_days": 14,
         "expire_unseen_days": 75,
+        "searches": (),
     }
     for name in ("config.yaml", "config.example.yaml"):
-        assert load_config(project_root() / name).linkedin == LinkedInSettings()
+        shipped = load_config(project_root() / name).linkedin
+        assert replace(shipped, searches=()) == LinkedInSettings()
+        assert len(shipped.searches) == 6 and ("yaz stajı", "İstanbul") in shipped.searches
 
     path = tmp_path / "config.yaml"
     path.write_text("linkedin:\n  posted_within_days: -1\n", encoding="utf-8")
@@ -144,10 +146,12 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
 def test_kariyernet_pacing_defaults_match_shipped_configs(tmp_path: Path):
     from internhunt.config import KariyerNetSettings, project_root
 
-    expected = {"max_searches_per_run": 6, "cooldown_hours": 20.0, "expire_unseen_days": 30}
+    expected = {"max_searches_per_run": 6, "cooldown_hours": 20.0, "expire_unseen_days": 30, "searches": ()}
     assert KariyerNetSettings().to_public_dict() == expected
     for name in ("config.yaml", "config.example.yaml"):
-        assert load_config(project_root() / name).kariyernet == KariyerNetSettings()
+        shipped = load_config(project_root() / name).kariyernet
+        assert replace(shipped, searches=()) == KariyerNetSettings()
+        assert len(shipped.searches) == 8 and ("yaz stajı", "Kocaeli") in shipped.searches
 
     path = tmp_path / "config.yaml"
     path.write_text("kariyernet:\n  max_searches_per_run: 0\n", encoding="utf-8")
@@ -193,7 +197,7 @@ def _load(tmp_path: Path, text: str):
 
 def test_settings_left_empty_mean_the_default(tmp_path: Path):
     keys = ("port", "host", "db_path", "catch_up_hours", "max_workers", "watchers", "sources",
-            "keywords", "reminders", "relevance", "linkedin", "seed_demo_data")  # fmt: skip
+            "keywords", "relevance", "linkedin", "seed_demo_data")  # fmt: skip
     text = "".join(f"{key}:\n" for key in keys) + "delay_seconds:\n  min:\ncities:\n  -\n"
     cfg = _load(tmp_path, text)
     default = default_config()
@@ -216,6 +220,8 @@ def test_settings_left_empty_mean_the_default(tmp_path: Path):
         ("relevance:\n  threshold: x", "relevance.threshold must be a number"),
         ('db_path: "C:\\Users\\x"', "not valid YAML"),
         ("max_workers: 0", "max_workers must be >= 1"),
+        ("linkedin:\n  searches: [staj]", "linkedin.searches must list keywords under each city"),
+        ("kariyernet:\n  searches:\n    Kocaeli: staj", "kariyernet.searches.Kocaeli must be a list"),
     ],
 )
 def test_a_mistake_names_the_file_and_the_setting(tmp_path: Path, text: str, named: str):
@@ -252,3 +258,8 @@ def test_committed_configs_have_no_warnings():
     for name in ("config.yaml", "config.example.yaml"):
         cfg = load_config(project_root() / name)
         assert (cfg.warnings, cfg.unlisted_sources) == ((), ())
+
+
+def test_the_retired_reminders_setting_is_accepted_silently(tmp_path: Path):
+    cfg = _load(tmp_path, "reminders:\n  - name: x\n")
+    assert cfg.warnings == () and "reminders" not in cfg.to_public_dict()

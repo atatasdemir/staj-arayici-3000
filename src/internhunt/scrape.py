@@ -11,9 +11,9 @@ as each one finishes.
 Guarantees (see AGENTS.md):
 
 - per-source isolation: one adapter's failure is recorded, never fatal;
-- upserts preserve `first_seen` and user fields (status/notes/starred);
+- upserts preserve `first_seen` and user fields (status/notes);
 - listings that disappear from a *fully successful* source are marked
-  `expired`, never deleted; only untouched (`new`, not starred) listings expire,
+  `expired`, never deleted; only untouched (`new`) listings expire,
   and a listing seen again is revived from expired to new.
 """
 
@@ -76,8 +76,8 @@ def upsert_listing(db: Database, item: Listing, source: str) -> int:
     Match order: dedupe key (company|title|location, cross-source merge),
     then exact URL. On update: scraped fields are refreshed (empty incoming
     values never blank out known data), `sources`/`source_urls` merge, and an
-    `expired` listing seen again revives to `new`. `first_seen`, `notes`,
-    `starred` and workflow statuses are never touched.
+    `expired` listing seen again revives to `new`. `first_seen`, `notes`
+    and workflow statuses are never touched.
 
     A page change is news every time: it gets a new `first_seen`, and comes back
     as `new` even if the previous change of that page was dismissed.
@@ -165,7 +165,7 @@ def expire_missing(
         conn.execute("BEGIN IMMEDIATE")
         candidates = conn.execute(
             "SELECT id, sources, last_seen, deadline FROM listings "
-            "WHERE kind = 'listing' AND last_seen < ? AND status = ? AND starred = 0",
+            "WHERE kind = 'listing' AND last_seen < ? AND status = ?",
             (run_started, EXPIRABLE_STATUS),
         ).fetchall()
         missing = [
@@ -209,7 +209,7 @@ def _adapter_options(source_id: str, adapter_cls: type, cfg: Config, db: Databas
         "pagewatcher": {"watchers": cfg.watchers, "db": db},
         "linkedin": {"settings": cfg.linkedin, "db": db, "rules": cfg.relevance},
         "youthall": {"rules": cfg.relevance},
-        "kariyernet": {"settings": cfg.kariyernet, "db": db},
+        "kariyernet": {"settings": cfg.kariyernet, "db": db, "rules": cfg.relevance},
         "eleman": {"db": db},
         "kockariyerim": {"companies": cfg.kockariyerim_companies},
         "hirex": {"orgs": cfg.hirex_orgs},

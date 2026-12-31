@@ -553,9 +553,11 @@ class LinkedInAdapter(SourceAdapter):
             raise SourceError("no keywords configured (config: keywords)")
 
         cities = [c for c in (locations or []) if c and c.strip()]
-        all_pairs = list(
-            dict.fromkeys((keyword, city) for keyword in keywords for city in locations or [""])
-        )
+        all_pairs = list(self.settings.searches) if self.settings is not None else []
+        if not all_pairs:
+            all_pairs = list(
+                dict.fromkeys((keyword, city) for keyword in keywords for city in locations or [""])
+            )
         self.pacer.start_run()
         self._details_blocked = False
         self.skip_expiry = False

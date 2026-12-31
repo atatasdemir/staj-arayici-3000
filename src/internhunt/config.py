@@ -45,14 +45,6 @@ DEFAULT_KEYWORDS: list[str] = [
 
 DEFAULT_CITIES: list[str] = ["İstanbul", "Kocaeli", "Bursa", "İzmir", "Sakarya", "Ankara"]
 
-DEFAULT_REMINDERS: list[dict[str, str]] = [
-    {
-        "name": "Ulusal Staj Programı",
-        "url": "https://ulusalstajprogrami.iskur.gov.tr",
-        "note": "Genellikle Ocak ayında açılır; e-Devlet girişi gerektirir.",
-    }
-]
-
 
 def is_frozen() -> bool:
     """True when running as the PyInstaller-built executable."""
@@ -118,6 +110,8 @@ class LinkedInSettings:
     ``cooldown_hours``. ``posted_within_days`` limits searches to recent
     postings (0 = any age). No run sees every posting, so listings are marked
     expired after ``expire_unseen_days`` without being seen (0 = never).
+    ``searches`` lists the (keyword, city) searches of this source; empty means
+    every one of ``keywords`` in every one of ``cities``.
     """
 
     max_searches_per_run: int = 2
@@ -126,6 +120,7 @@ class LinkedInSettings:
     cooldown_hours: float = 12.0
     posted_within_days: int = 14
     expire_unseen_days: int = 75
+    searches: tuple[tuple[str, str], ...] = ()
 
     def to_public_dict(self) -> dict:
         return {
@@ -134,6 +129,7 @@ class LinkedInSettings:
             "cooldown_hours": self.cooldown_hours,
             "posted_within_days": self.posted_within_days,
             "expire_unseen_days": self.expire_unseen_days,
+            "searches": self.searches,
         }
 
 
@@ -165,6 +161,20 @@ def _flag(data: dict, key: str, default: bool, section: str = "") -> bool:
     return value
 
 
+def _searches(data: dict, section: str) -> tuple[tuple[str, str], ...]:
+    """``searches: {city: [keyword, ...]}`` as (keyword, city) pairs."""
+    name = f"{section}.searches"
+    value = data.get("searches", {})
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must list keywords under each city")
+    pairs = []
+    for city, keywords in value.items():
+        if not isinstance(keywords, list):
+            raise ValueError(f'{name}.{city} must be a list (one "- keyword" per line)')
+        pairs += [(str(keyword).strip(), str(city).strip()) for keyword in keywords]
+    return tuple(dict.fromkeys(pair for pair in pairs if all(pair)))
+
+
 def _linkedin_settings(data: dict) -> LinkedInSettings:
     default = LinkedInSettings()
     delay = _mapping(data, "search_delay_seconds")
@@ -186,6 +196,7 @@ def _linkedin_settings(data: dict) -> LinkedInSettings:
         expire_unseen_days=_number(
             data, "expire_unseen_days", default.expire_unseen_days, int, where
         ),
+        searches=_searches(data, where),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("linkedin.max_searches_per_run must be >= 1")
@@ -207,12 +218,13 @@ class KariyerNetSettings:
     A run sends at most ``max_searches_per_run`` keyword/city searches, the
     longest-waiting ones first. After a refusal (403/429) the site is left alone
     for ``cooldown_hours``. Listings expire after ``expire_unseen_days`` without
-    being seen (0 = never).
+    being seen (0 = never). ``searches`` works as for LinkedIn.
     """
 
     max_searches_per_run: int = 6
     cooldown_hours: float = 20.0
     expire_unseen_days: int = 30
+    searches: tuple[tuple[str, str], ...] = ()
 
     def to_public_dict(self) -> dict:
         return asdict(self)
@@ -229,6 +241,7 @@ def _kariyernet_settings(data: dict) -> KariyerNetSettings:
         expire_unseen_days=_number(
             data, "expire_unseen_days", default.expire_unseen_days, int, where
         ),
+        searches=_searches(data, where),
     )
     if settings.max_searches_per_run < 1:
         raise ValueError("kariyernet.max_searches_per_run must be >= 1")
@@ -243,7 +256,6 @@ def _kariyernet_settings(data: dict) -> KariyerNetSettings:
 class Config:
     keywords: list[str]
     cities: list[str]
-    reminders: list[dict]
     db_path: Path
     catch_up_hours: int
     host: str
@@ -273,7 +285,6 @@ class Config:
         return {
             "keywords": self.keywords,
             "cities": self.cities,
-            "reminders": self.reminders,
             "db_path": str(self.db_path),
             "catch_up_hours": self.catch_up_hours,
             "host": self.host,
@@ -305,7 +316,6 @@ def default_config() -> Config:
     return Config(
         keywords=list(DEFAULT_KEYWORDS),
         cities=list(DEFAULT_CITIES),
-        reminders=[dict(r) for r in DEFAULT_REMINDERS],
         db_path=runtime_dir() / "data" / "internhunt.db",
         catch_up_hours=20,
         host="127.0.0.1",
@@ -411,7 +421,7 @@ def _without_empty(value):
 # Every setting config.yaml can have; the nested ones are the keys of that section.
 _KNOWN_KEYS: dict[str, tuple[str, ...]] = {
     "": (
-        "keywords", "cities", "reminders", "db_path", "catch_up_hours", "host", "port",
+        "keywords", "cities", "db_path", "catch_up_hours", "host", "port",
         "delay_seconds", "max_workers", "sources", "youthside_slugs", "kockariyerim_companies",
         "hirex_orgs", "hrpeak_sites", "watchers", "seed_demo_data", "relevance", "linkedin",
         "kariyernet",
@@ -421,10 +431,13 @@ _KNOWN_KEYS: dict[str, tuple[str, ...]] = {
     "relevance": ("enabled", "threshold", "positive", "negative", "ignore"),
     "linkedin": (
         "max_searches_per_run", "search_delay_seconds", "cooldown_hours",
-        "posted_within_days", "expire_unseen_days",
+        "posted_within_days", "expire_unseen_days", "searches",
     ),
-    "kariyernet": ("max_searches_per_run", "cooldown_hours", "expire_unseen_days"),
+    "kariyernet": ("max_searches_per_run", "cooldown_hours", "expire_unseen_days", "searches"),
 }  # fmt: skip
+
+# Settings that no longer do anything; an older config.yaml may still have them.
+_RETIRED_KEYS = frozenset({"reminders"})
 
 
 def _unknown_key_warnings(data: dict) -> tuple[str, ...]:
@@ -432,7 +445,7 @@ def _unknown_key_warnings(data: dict) -> tuple[str, ...]:
     for section, known in _KNOWN_KEYS.items():
         values = data.get(section) if section else data
         for key in values if isinstance(values, dict) else ():
-            if key in known:
+            if key in known or (not section and key in _RETIRED_KEYS):
                 continue
             name = f"{section}.{key}" if section else str(key)
             close = difflib.get_close_matches(str(key), known, n=1)
@@ -465,7 +478,6 @@ def _yaml_settings(data: dict, default: Config) -> dict:
     }
     return {
         **settings,
-        "reminders": _mapping_list(data, "reminders", default.reminders),
         "watchers": _mapping_list(data, "watchers", default.watchers),
         "db_path": _resolve_path(str(data.get("db_path", "data/internhunt.db"))),
         "catch_up_hours": _number(data, "catch_up_hours", default.catch_up_hours, int),

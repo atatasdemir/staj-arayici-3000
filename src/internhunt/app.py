@@ -41,7 +41,7 @@ from internhunt.formatting import (
 )
 from internhunt.import_url import ImportURLError, fetch_listing_from_url, store_imported
 from internhunt.relevance import annotate, query_listings
-from internhunt.sections import CLOSING_SOON_DAYS, group_listings
+from internhunt.sections import CLOSING_SOON_DAYS, FRESH_DAYS, group_listings
 from internhunt.scrape import (
     NoRunnableSources,
     ScrapeConflict,
@@ -65,9 +65,8 @@ SORT_OPTIONS: tuple[tuple[str, str, str], ...] = (
     ("company", "asc", "Şirket (A-Z)"),
 )
 
-# "Son 7 günde eklenen" filter, and the "Yeni eklendi" badge on cards.
-RECENT_FILTER_DAYS = 7
-RECENT_BADGE_DAYS = 3
+# Cards in these states have a "Gizle" button, and its undo goes back to them.
+RESTORABLE_STATUSES: tuple[str, ...] = ("new", "saved")
 
 # Display names for the raw values stored by scrape.py.
 RUN_STATUS_LABELS: dict[str, str] = {
@@ -108,21 +107,17 @@ def _static_version(path: Path) -> str:
 def _ui_filters(params) -> dict:
     """parse_listing_filters(), plus what only the page's form sends.
 
-    That is the dropdown's combined "column:order" sort and the "recent" checkbox,
-    which becomes the API's `since`.
+    That is the dropdown's combined "column:order" sort.
     """
     filters = parse_listing_filters(params)
     column, separator, order = filters["sort"].partition(":")
     if separator:
         filters["sort"], filters["order"] = column, order
-    if params.get("recent") == "true":
-        since = datetime.now(timezone.utc) - timedelta(days=RECENT_FILTER_DAYS)
-        filters["since"] = since.isoformat(timespec="seconds")
     return filters
 
 
 def _unsaved_notes(form: FormData) -> str | None:
-    """The note box, sent along by the star and status controls of the detail page.
+    """The note box, sent along by the save and status controls of the detail page.
 
     Both replace the whole page part, so a note being typed would be lost.
     None (no note box in this form) leaves the stored note alone.
@@ -138,9 +133,6 @@ def _active_filters(filters: dict) -> list[str]:
         *(SOURCE_LABELS.get(source, source) for source in filters["source"]),
         filters["city"],
         STATUS_LABELS.get(filters["status"], filters["status"]) if filters["status"] else "",
-        "Sadece yeni" if filters["new_only"] else "",
-        f"Son {RECENT_FILTER_DAYS} gün" if filters.get("since") else "",
-        "Yıldızlı" if filters["starred"] else "",
         "Alakasızlar dahil" if filters["show_irrelevant"] else "",
     ]
     return [label for label in active if label]
@@ -258,8 +250,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         trigger_labels=TRIGGER_LABELS,
         closing_soon_days=CLOSING_SOON_DAYS,
         static_version=_static_version(assets / "static" / "app.css"),
-        recent_filter_days=RECENT_FILTER_DAYS,
-        recent_badge_days=RECENT_BADGE_DAYS,
+        recent_badge_days=FRESH_DAYS,
+        restorable_statuses=RESTORABLE_STATUSES,
         config=cfg,
         app_version=__version__,
     )
@@ -323,22 +315,34 @@ def create_app(config: Config | None = None) -> FastAPI:
         name = "_detail.html" if _is_htmx(request) else "detail.html"
         return render(request, name, {"listing": listing})
 
-    @app.post("/listings/{listing_id}/star", response_class=HTMLResponse, include_in_schema=False)
-    def toggle_star(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
-        """Toggle starred; returns the partial matching the HTMX target."""
-        db = app.state.db
-        listing = db.get_listing(listing_id)
+    def render_list(request: Request, form: FormData, hidden: dict | None = None) -> HTMLResponse:
+        """The list partial for the filters sent along; `hidden` offers an undo."""
+        context = _list_context(app.state.db, app.state.config, _ui_filters(form))
+        return render(request, "_listing_list.html", {**context, "just_hidden": hidden})
+
+    @app.post("/listings/{listing_id}/hide", response_class=HTMLResponse, include_in_schema=False)
+    def hide_listing(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
+        """The "Gizle" button of a card."""
+        listing = app.state.db.get_listing(listing_id)
         if listing is None:
             raise HTTPException(status_code=404, detail="listing not found")
-        updated = db.update_listing(
-            listing_id, starred=not listing["starred"], notes=_unsaved_notes(form)
-        )
-        if request.headers.get("hx-target") == "detail-content":
-            return render(request, "_detail.html", {"listing": updated})
-        # The filter form is hx-include'd by the star button, so the list is
-        # re-rendered with the filters the user is currently looking at.
-        filters = _ui_filters(form)
-        return render(request, "_listing_list.html", _list_context(db, app.state.config, filters))
+        if listing["status"] not in RESTORABLE_STATUSES:
+            return render_list(request, form)  # changed in another tab since
+        app.state.db.update_listing(listing_id, status="ignored")
+        return render_list(request, form, hidden=listing)
+
+    @app.post("/listings/{listing_id}/unhide", response_class=HTMLResponse, include_in_schema=False)
+    def unhide_listing(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
+        """Undo "Gizle". `was` is the status before; the filter form owns `status`."""
+        listing = app.state.db.get_listing(listing_id)
+        if listing is None:
+            raise HTTPException(status_code=404, detail="listing not found")
+        if listing["status"] == "ignored":
+            was = str(form.get("was", ""))
+            app.state.db.update_listing(
+                listing_id, status=was if was in RESTORABLE_STATUSES else "new"
+            )
+        return render_list(request, form)
 
     @app.post("/listings/{listing_id}/status", response_class=HTMLResponse, include_in_schema=False)
     def set_status(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:

@@ -49,3 +49,11 @@
 </details>
 {% endfor %}
 {% endif %}
+{% if just_hidden %}
+<div class="undo-bar" role="status">
+  <span>“{{ just_hidden.title | unescape_text }}” gizlendi.</span>
+  <button type="button" hx-post="/listings/{{ just_hidden.id }}/unhide"
+          hx-vals='{"was": "{{ just_hidden.status }}"}'
+          hx-target="#listing-list" hx-swap="innerHTML" hx-include="#filters">Geri al</button>
+</div>
+{% endif %}

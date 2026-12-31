@@ -148,8 +148,8 @@ All configuration is in `config.yaml` (committed defaults, no secrets) or via `I
 | `sources.*`          | Per‑source enable/disable; `config.example.yaml` says why most are off by default | see config.yaml |
 | `linkedin.*`         | LinkedIn pacing: searches per run, pause between them, hours off after a 429, posting age in days | `2`, `30`-`60` s, `12`, `14` |
 | `kariyernet.*`       | Kariyer.net pacing: searches per run, hours off after a refusal (HTTP 403), days until an unseen listing closes | `6`, `20`, `30` |
+| `linkedin.searches`, `kariyernet.searches` | The searches of that source, keywords listed under each city; used instead of `keywords` and `cities` | see config.yaml |
 | `max_workers`        | Sources scraped in parallel; `1` = one after another (env: `INTERNHUNT_MAX_WORKERS`) | `4` |
-| `reminders`          | Reminder entries (not currently shown in the UI)                       | 1 reminder |
 
 A misspelled setting is ignored and named in a warning at startup and on *Tarama* and *Ayarlar*. A value of the wrong kind stops the app with the name of the setting.
 

@@ -88,4 +88,10 @@ def _drop_closing_date_as_posted(conn: sqlite3.Connection) -> None:
     )
 
 
-_STEPS = (_clean_linkedin_titles, _drop_closing_date_as_posted)
+def _star_becomes_saved(conn: sqlite3.Connection) -> None:
+    """The star is gone: an undecided starred listing becomes a saved one."""
+    conn.execute("UPDATE listings SET status = 'saved' WHERE starred = 1 AND status IN ('new', 'expired')")
+    conn.execute("UPDATE listings SET starred = 0")
+
+
+_STEPS = (_clean_linkedin_titles, _drop_closing_date_as_posted, _star_becomes_saved)

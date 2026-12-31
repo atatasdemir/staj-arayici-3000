@@ -11,6 +11,10 @@
     <ul class="chips">{% for keyword in pub.keywords %}<li>{{ keyword }}</li>{% endfor %}</ul>
     <h3>Şehirler</h3>
     <ul class="chips">{% for city in pub.cities %}<li>{{ city }}</li>{% endfor %}</ul>
+    {% for label, source in [('LinkedIn', pub.linkedin), ('Kariyer.net', pub.kariyernet)] if source.searches %}
+    <h3>{{ label }} aramaları</h3>
+    <ul class="chips">{% for keyword, city in source.searches %}<li>{{ keyword }} · {{ city }}</li>{% endfor %}</ul>
+    {% endfor %}
   </section>
 
   <section class="panel" aria-labelledby="sources-title">
