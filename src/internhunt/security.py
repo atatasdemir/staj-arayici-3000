@@ -5,7 +5,7 @@ INTERNHUNT_AUTH_PASSWORD environment variable only (config.yaml is never
 consulted, so the secret cannot end up in a committed file).
 
 With a password set, `BasicAuthMiddleware` puts HTTP Basic Auth in front of the
-whole app: UI pages, `/api/*`, `/docs`, `/openapi.json` - and unknown paths too,
+whole app: the pages and `/api/*`, and unknown paths too,
 so a 401 never reveals whether a URL exists. Any username is accepted; only the
 password is checked.
 

@@ -121,7 +121,7 @@ def test_invalid_delay_range_raises(tmp_path: Path):
         load_config(path)
 
 
-def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
+def test_linkedin_pacing_defaults_match_the_shipped_config(tmp_path: Path):
     from internhunt.config import LinkedInSettings, project_root
 
     assert LinkedInSettings().to_public_dict() == {
@@ -132,10 +132,9 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
         "expire_unseen_days": 75,
         "searches": (),
     }
-    for name in ("config.yaml", "config.example.yaml"):
-        shipped = load_config(project_root() / name).linkedin
-        assert replace(shipped, searches=()) == LinkedInSettings()
-        assert len(shipped.searches) == 6 and ("yaz stajı", "İstanbul") in shipped.searches
+    shipped = load_config(project_root() / "config.yaml").linkedin
+    assert replace(shipped, searches=()) == LinkedInSettings()
+    assert len(shipped.searches) == 6 and ("yaz stajı", "İstanbul") in shipped.searches
 
     path = tmp_path / "config.yaml"
     path.write_text("linkedin:\n  posted_within_days: -1\n", encoding="utf-8")
@@ -143,15 +142,14 @@ def test_linkedin_pacing_defaults_match_shipped_configs(tmp_path: Path):
         load_config(path)
 
 
-def test_kariyernet_pacing_defaults_match_shipped_configs(tmp_path: Path):
+def test_kariyernet_pacing_defaults_match_the_shipped_config(tmp_path: Path):
     from internhunt.config import KariyerNetSettings, project_root
 
     expected = {"max_searches_per_run": 6, "cooldown_hours": 20.0, "expire_unseen_days": 30, "searches": ()}
     assert KariyerNetSettings().to_public_dict() == expected
-    for name in ("config.yaml", "config.example.yaml"):
-        shipped = load_config(project_root() / name).kariyernet
-        assert replace(shipped, searches=()) == KariyerNetSettings()
-        assert len(shipped.searches) == 8 and ("yaz stajı", "Kocaeli") in shipped.searches
+    shipped = load_config(project_root() / "config.yaml").kariyernet
+    assert replace(shipped, searches=()) == KariyerNetSettings()
+    assert len(shipped.searches) == 8 and ("yaz stajı", "Kocaeli") in shipped.searches
 
     path = tmp_path / "config.yaml"
     path.write_text("kariyernet:\n  max_searches_per_run: 0\n", encoding="utf-8")
@@ -254,10 +252,9 @@ def test_sources_an_older_config_does_not_name(tmp_path: Path):
     assert not {"linkedin", "youthall", "youthside"} & set(cfg.unlisted_sources)
 
 
-def test_committed_configs_have_no_warnings():
-    for name in ("config.yaml", "config.example.yaml"):
-        cfg = load_config(project_root() / name)
-        assert (cfg.warnings, cfg.unlisted_sources) == ((), ())
+def test_committed_config_has_no_warnings():
+    cfg = load_config(project_root() / "config.yaml")
+    assert (cfg.warnings, cfg.unlisted_sources) == ((), ())
 
 
 def test_the_retired_reminders_setting_is_accepted_silently(tmp_path: Path):

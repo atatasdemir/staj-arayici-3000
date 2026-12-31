@@ -8,7 +8,7 @@ markup):
   for good-faith crawling of public job listing pages.
 - Terms of Service / User Agreement: checked live; no explicit scraping
   prohibition found, but the site is a private platform — adapter ships
-  DISABLED by default and must be enabled knowingly (see AGENTS.md).
+  DISABLED by default and must be enabled knowingly (see NOTES.md here).
 - Listing pages are server-rendered HTML at
   /<slug>/ilanlar (e.g. /anadolu-isuzu/ilanlar). **Not** JavaScript-rendered:
   the job cards are present in the initial HTML response, so no headless

@@ -1,4 +1,4 @@
-"""FastAPI application: JSON API (/api/*) + server-rendered UI (Jinja2 + HTMX).
+"""FastAPI application: the server-rendered UI (Jinja2 + HTMX).
 
 The web server never runs Playwright or scrapers: "Scrape now" launches the
 `python -m internhunt scrape` CLI as a separate subprocess (see scrape.py)
@@ -15,21 +15,21 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import FormData
 
 from internhunt import __version__, fake
-from internhunt.api import api_router
-from internhunt.config import Config, assets_dir, load_config
+from internhunt.config import PACKAGE_DIR, Config, load_config
 from internhunt.db import (
     STATUSES,
     STATUS_LABELS,
     Database,
     parse_listing_filters,
 )
+from internhunt.export import listings_csv
 from internhunt.formatting import (
     days_left_label,
     days_until,
@@ -221,16 +221,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             _catch_up_if_stale(db, cfg)
         yield
 
-    app = FastAPI(
-        title="InternHunt API",
-        version=__version__,
-        description=(
-            "Personal internship finder. The web UI is server-rendered; every "
-            "action it performs is also available as JSON here. "
-            "The database also holds personal notes and application statuses."
-        ),
-        lifespan=lifespan,
-    )
+    # No /openapi.json, which also turns /docs off: there is no API to describe.
+    app = FastAPI(title="InternHunt", openapi_url=None, lifespan=lifespan)
     if cfg.auth_password:
         # Sees every request before routing.
         app.add_middleware(BasicAuthMiddleware, password=cfg.auth_password)
@@ -238,18 +230,16 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.config = cfg
     app.state.db = Database(cfg.db_path)
 
-    assets = assets_dir()
-    app.mount("/static", StaticFiles(directory=assets / "static"), name="static")
-    app.include_router(api_router)
+    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
 
-    templates = Jinja2Templates(directory=assets / "templates")
+    templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
     templates.env.globals.update(
         status_labels=STATUS_LABELS,
         source_labels=SOURCE_LABELS,
         run_status_labels=RUN_STATUS_LABELS,
         trigger_labels=TRIGGER_LABELS,
         closing_soon_days=CLOSING_SOON_DAYS,
-        static_version=_static_version(assets / "static" / "app.css"),
+        static_version=_static_version(PACKAGE_DIR / "static" / "app.css"),
         recent_badge_days=FRESH_DAYS,
         restorable_statuses=RESTORABLE_STATUSES,
         config=cfg,
@@ -279,23 +269,45 @@ def create_app(config: Config | None = None) -> FastAPI:
         response.headers["HX-Trigger"] = "listingsChanged"
         return response
 
-    @app.get("/manifest.webmanifest", include_in_schema=False)
+    @app.get("/manifest.webmanifest")
     def manifest() -> JSONResponse:
-        text = (assets / "templates" / "manifest.webmanifest").read_text(encoding="utf-8")
+        text = (PACKAGE_DIR / "templates" / "manifest.webmanifest").read_text(encoding="utf-8")
         return JSONResponse(json.loads(text), media_type="application/manifest+json")
 
-    @app.get("/sw.js", include_in_schema=False)
+    @app.get("/sw.js")
     def service_worker() -> HTMLResponse:
-        text = (assets / "templates" / "sw.js").read_text(encoding="utf-8")
+        text = (PACKAGE_DIR / "templates" / "sw.js").read_text(encoding="utf-8")
         return HTMLResponse(text, media_type="application/javascript")
+
+    @app.get("/api/health")
+    def health() -> dict:
+        """Read by a second start, to tell whose copy already uses the port."""
+        db = app.state.db
+        return {
+            "status": "ok",
+            "version": __version__,
+            "db_path": str(db.db_path),
+            "listings": db.count_listings(),
+        }
+
+    @app.get("/api/listings/export")
+    def export_csv(request: Request) -> Response:
+        """The current filtered view as a CSV file."""
+        filters = _ui_filters(request.query_params)
+        listings, _hidden = query_listings(app.state.db, app.state.config.relevance, filters)
+        return Response(
+            listings_csv(listings),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="internhunt-listings.csv"'},
+        )
 
     # ----------------------------------------------------------------- pages
 
-    @app.get("/", include_in_schema=False)
+    @app.get("/")
     def index() -> RedirectResponse:
         return RedirectResponse("/listings", status_code=307)
 
-    @app.get("/listings", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/listings", response_class=HTMLResponse)
     def listings_page(request: Request) -> HTMLResponse:
         filters = _ui_filters(request.query_params)
         context = _list_context(app.state.db, app.state.config, filters)
@@ -307,7 +319,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         response.headers["Vary"] = "HX-Request"
         return response
 
-    @app.get("/listings/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/listings/{listing_id}", response_class=HTMLResponse)
     def listing_detail(request: Request, listing_id: int) -> HTMLResponse:
         listing = app.state.db.get_listing(listing_id)
         if listing is None:
@@ -320,7 +332,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         context = _list_context(app.state.db, app.state.config, _ui_filters(form))
         return render(request, "_listing_list.html", {**context, "just_hidden": hidden})
 
-    @app.post("/listings/{listing_id}/hide", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/listings/{listing_id}/hide", response_class=HTMLResponse)
     def hide_listing(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         """The "Gizle" button of a card."""
         listing = app.state.db.get_listing(listing_id)
@@ -331,7 +343,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         app.state.db.update_listing(listing_id, status="ignored")
         return render_list(request, form, hidden=listing)
 
-    @app.post("/listings/{listing_id}/unhide", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/listings/{listing_id}/unhide", response_class=HTMLResponse)
     def unhide_listing(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         """Undo "Gizle". `was` is the status before; the filter form owns `status`."""
         listing = app.state.db.get_listing(listing_id)
@@ -344,7 +356,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             )
         return render_list(request, form)
 
-    @app.post("/listings/{listing_id}/status", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/listings/{listing_id}/status", response_class=HTMLResponse)
     def set_status(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         status = str(form.get("status", ""))
         if status not in STATUSES:
@@ -354,12 +366,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         )
         return render_changed_listing(request, updated)
 
-    @app.post("/listings/{listing_id}/notes", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/listings/{listing_id}/notes", response_class=HTMLResponse)
     def set_notes(request: Request, listing_id: int, form: FormDep) -> HTMLResponse:
         updated = app.state.db.update_listing(listing_id, notes=str(form.get("notes", "")))
         return render_changed_listing(request, updated)
 
-    @app.post("/listings/import-url", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/listings/import-url", response_class=HTMLResponse)
     def import_listing_url(request: Request, form: FormDep) -> HTMLResponse:
         """Add listing by URL (fallback). Never bypasses login/CAPTCHA walls."""
         url = str(form.get("url", "")).strip()
@@ -386,18 +398,18 @@ def create_app(config: Config | None = None) -> FastAPI:
         response.headers["HX-Trigger"] = "listingsChanged"
         return response
 
-    @app.get("/scrape", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/scrape", response_class=HTMLResponse)
     def scrape_page(request: Request) -> HTMLResponse:
         context = _scrape_panel_context(app.state.db, app.state.config)
         return render(request, "scrape.html", context)
 
-    @app.get("/scrape/refresh", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/scrape/refresh", response_class=HTMLResponse)
     def scrape_refresh(request: Request) -> HTMLResponse:
         """HTMX polling target: the panel fragment (live run progress)."""
         context = _scrape_panel_context(app.state.db, app.state.config)
         return render(request, "_scrape_panel.html", context)
 
-    @app.post("/scrape", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/scrape", response_class=HTMLResponse)
     def scrape_start(request: Request) -> HTMLResponse:
         """'Scrape now': spawn the CLI subprocess and return the fresh panel."""
         message: str | None = None
@@ -424,7 +436,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             return render(request, "_scrape_panel.html", context)
         return render(request, "scrape.html", context, status_code=status_code)
 
-    @app.post("/scrape/logs/clear", response_class=HTMLResponse, include_in_schema=False)
+    @app.post("/scrape/logs/clear", response_class=HTMLResponse)
     def scrape_clear_logs(request: Request) -> HTMLResponse:
         """Clear scrape run history (HTMX: returns refreshed panel)."""
         fail_stale_runs(app.state.db)
@@ -433,7 +445,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         context = _scrape_panel_context(app.state.db, app.state.config, message=message)
         return render(request, "_scrape_panel.html", context)
 
-    @app.get("/settings", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request) -> HTMLResponse:
         cfg = app.state.config
         context = {"pub": cfg.to_public_dict(), "sources": _source_overview(cfg)}

@@ -6,7 +6,7 @@ Site facts (verified live during milestone 2, fixtures in tests/fixtures/):
 - **Terms conflict**: the user agreement explicitly prohibits "collecting data
   by means of bots, scrapers or similar automated tools" (§14.4) and bulk
   extraction (§11.6). Therefore this adapter ships DISABLED in config.yaml;
-  enable it only knowingly. See AGENTS.md.
+  enable it only knowingly. See NOTES.md here.
 - The list is server-rendered HTML: GET /en/jobs/?type[]=internship
   &type[]=mt_internship[&city[]=N]. No JSON endpoint. It is paginated at 18
   cards a page, and the `rel="next"` link keeps the type and city filters.

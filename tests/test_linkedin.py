@@ -657,50 +657,7 @@ def test_import_unparseable_page_returns_clear_error():
         fetch_listing_from_url("https://example.com/no-job", transport=httpx.MockTransport(handler))
 
 
-# ----------------------------------------------------------- API/UI integration
-
-def test_api_import_url_upserts_listing(client, monkeypatch):
-    from internhunt import import_url as import_url_module
-    from internhunt.sources.base import Listing
-
-    def fake_fetch(url: str, **_kwargs):
-        return import_url_module.ImportedListing(
-            listing=Listing(
-                title="Mechanical Engineering Intern",
-                company="ACME",
-                location="Bursa",
-                url="https://careers.example.com/jobs/1",
-                apply_url="https://careers.example.com/jobs/1",
-                description="desc",
-            ),
-            source="manual",
-        )
-
-    monkeypatch.setattr("internhunt.api.fetch_listing_from_url", fake_fetch)
-    resp = client.post("/api/listings/import-url", json={"url": "https://careers.example.com/jobs/1"})
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["created"] is True
-    assert data["source"] == "manual"
-    assert data["listing"]["title"] == "Mechanical Engineering Intern"
-    assert data["listing"]["url"] == "https://careers.example.com/jobs/1"
-
-    resp2 = client.post("/api/listings/import-url", json={"url": "https://careers.example.com/jobs/1"})
-    assert resp2.status_code == 200
-    assert resp2.json()["created"] is False
-
-
-def test_api_import_url_bad_url_returns_422(client, monkeypatch):
-    from internhunt.import_url import ImportURLError
-
-    def boom(url: str, **_kwargs):
-        raise ImportURLError("blocked")
-
-    monkeypatch.setattr("internhunt.api.fetch_listing_from_url", boom)
-    resp = client.post("/api/listings/import-url", json={"url": "https://www.linkedin.com/jobs/view/1/"})
-    assert resp.status_code == 422
-    assert "blocked" in resp.json()["detail"]
-
+# --------------------------------------------------------------- UI integration
 
 def test_ui_import_url_form_returns_partial(client, monkeypatch):
     from internhunt import import_url as import_url_module
@@ -724,6 +681,20 @@ def test_ui_import_url_form_returns_partial(client, monkeypatch):
     assert resp.status_code == 200
     assert "İlan eklendi." in resp.text
     assert "/listings/" in resp.text
+
+    again = client.post("/listings/import-url", data={"url": "https://careers.example.com/jobs/ui-1"})
+    assert "Bu ilan zaten kayıtlı." in again.text
+
+
+def test_import_failure_is_explained(client, monkeypatch):
+    import internhunt.app as appmod
+
+    def boom(url: str, **_kwargs):
+        raise ImportURLError("blocked")
+
+    monkeypatch.setattr(appmod, "fetch_listing_from_url", boom)
+    resp = client.post("/listings/import-url", data={"url": "https://www.linkedin.com/jobs/view/1/"})
+    assert "blocked" in resp.text
 
 
 # ------------------------------- "intern" is a whole word, not a substring

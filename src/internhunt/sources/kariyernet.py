@@ -6,7 +6,7 @@ Site facts (verified live during milestone 3; fixtures in tests/fixtures/):
   /filtre*, /is-ilanlari/+tum+turkiye-*, *?copilot*, *?ckw*; Baiduspider fully blocked.
 - **Terms**: the terms body could not be extracted (PerimeterX block on the
   terms page); this adapter therefore ships DISABLED by default in config.yaml,
-  consistent with the Youthall decision (M2). Enable knowingly (see AGENTS.md).
+  consistent with the Youthall decision (M2). Enable knowingly (see NOTES.md here).
 
 - Search is server-rendered HTML: GET /is-ilanlari?kw=<keyword>&ct=<cityId>
   (redirects to /is-ilanleri/<city-slug>?ct=...&kw=...). Pagination via ?cp=N;

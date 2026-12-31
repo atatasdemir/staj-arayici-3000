@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -149,6 +151,11 @@ def test_the_users_own_sections_are_never_grouped(fields):
     assert len(section["entries"]) == COMPANY_GROUP_MIN
 
 
+def _result_count(client) -> int:
+    rows = client.get("/api/listings/export").content.decode("utf-8-sig")
+    return len(list(csv.DictReader(io.StringIO(rows))))
+
+
 def test_page_folds_a_company_group(client):
     db = client.app.state.db
     for i in range(COMPANY_GROUP_MIN):
@@ -156,7 +163,7 @@ def test_page_folds_a_company_group(client):
     text = client.get("/listings").text
     assert text.count('data-keep-open="company-fresh-baykar"') == 1
     assert f'<span class="count">{COMPANY_GROUP_MIN} ilan</span>' in text
-    assert text.count('<article class="card">') == len(client.get("/api/listings").json()["items"])
+    assert text.count('<article class="card">') == _result_count(client)
 
 
 def test_date_formatting():
@@ -179,7 +186,7 @@ def test_days_left_label(offset, label):
 
 def test_page_lists_every_result_once(client):
     text = client.get("/listings").text
-    total = len(client.get("/api/listings").json()["items"])
+    total = _result_count(client)
     assert text.count('<article class="card">') == total
     assert f"<strong>{total} ilan</strong>" in text
 
@@ -187,7 +194,7 @@ def test_page_lists_every_result_once(client):
 def test_combined_sort_value(client):
     text = client.get("/listings", params={"sort": "company:asc", "status": "new"}).text
     assert '<option value="company:asc" selected>' in text
-    assert "sort=company&amp;order=asc" in text  # CSV link uses the API's own params
+    assert "sort=company&amp;order=asc" in text  # CSV link keeps the choice
     assert text == client.get(
         "/listings", params={"sort": "company", "order": "asc", "status": "new"}
     ).text

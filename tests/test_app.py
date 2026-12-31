@@ -1,9 +1,12 @@
-"""App routes: server-rendered UI, JSON API, OpenAPI surface, CSV export."""
+"""App routes: server-rendered UI, health check, CSV export."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import csv
+import io
+import json
 import os
 import re
 import sys
@@ -76,7 +79,7 @@ def test_status_form_updates_listing(client):
         headers={"HX-Request": "true"},
     )
     assert response.status_code == 200
-    assert client.get("/api/listings/1").json()["status"] == "applied"
+    assert client.app.state.db.get_listing(1)["status"] == "applied"
 
 
 def test_status_form_rejects_unknown_status(client):
@@ -89,7 +92,7 @@ def test_notes_form_saves_notes(client):
         "/listings/1/notes", data={"notes": "ARA — referans var"}
     )
     assert response.status_code == 200
-    assert client.get("/api/listings/1").json()["notes"] == "ARA — referans var"
+    assert client.app.state.db.get_listing(1)["notes"] == "ARA — referans var"
 
 
 def _add_new(client, **fields) -> int:
@@ -180,41 +183,26 @@ def test_static_assets_are_served(client):
         assert client.get(path).status_code == 200
 
 
-# ------------------------------------------------------------------ JSON API
+# ------------------------------------------------------- filters, health, export
 
 
-def test_api_listings_returns_all_fields(client):
-    response = client.get("/api/listings")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["total"] >= 10
-    item = data["items"][0]
-    for field in (
-        "id", "kind", "title", "company", "location", "sources", "source_urls",
-        "url", "apply_url", "posted_date", "deadline", "employment_type",
-        "description", "contact_email", "contact_phone", "company_url",
-        "first_seen", "last_seen", "status", "notes",
-    ):
-        assert field in item
+def _exported(client, query: str = "") -> list[dict]:
+    text = client.get(f"/api/listings/export?{query}").content.decode("utf-8-sig")
+    return list(csv.DictReader(io.StringIO(text)))
 
 
-def test_api_listings_filters(client):
-    by_source = client.get("/api/listings", params={"source": "youthall"}).json()
-    assert by_source["total"] >= 1
-    assert all("youthall" in item["sources"] for item in by_source["items"])
-
-    query = "/api/listings?show_irrelevant=true"
-    everything = client.get(query).json()["items"]
+def test_list_filters(client):
+    everything = _exported(client, "show_irrelevant=true")
     wanted = {"youthall", "linkedin"}
-    several = client.get(f"{query}&source=youthall&source=linkedin").json()["items"]
-    assert [i["id"] for i in several] == [i["id"] for i in everything if wanted & set(i["sources"])]
-    assert wanted <= {source for item in several for source in item["sources"]}
-    assert len(client.get(f"{query}&source=").json()["items"]) == len(everything)
+    several = _exported(client, "show_irrelevant=true&source=youthall&source=linkedin")
+    assert [row["id"] for row in several] == [
+        row["id"] for row in everything if wanted & set(json.loads(row["sources"]))
+    ]
+    assert wanted <= {source for row in several for source in json.loads(row["sources"])}
+    assert _exported(client, "show_irrelevant=true&source=") == everything
 
-    by_city = client.get("/api/listings", params={"city": "Ankara"}).json()
-    assert by_city["total"] >= 1
-    assert all("Ankara" in item["location"] for item in by_city["items"])
-
+    in_ankara = _exported(client, "city=Ankara")
+    assert in_ankara and all("Ankara" in row["location"] for row in in_ankara)
 
 
 def test_listings_page_several_sources(client):
@@ -229,47 +217,8 @@ def test_listings_page_several_sources(client):
     assert "Filtre: Youthall, LinkedIn" in hidden
 
 
-def test_api_listing_detail_and_404(client):
-    item = client.get("/api/listings/1").json()
-    assert item["title"]
-    assert client.get("/api/listings/99999").status_code == 404
-
-
-def test_api_patch_updates_and_signals_htmx(client):
-    response = client.patch("/api/listings/1", json={"status": "interview"})
-    assert response.status_code == 200
-    assert response.json()["status"] == "interview"
-    assert response.headers["HX-Trigger"] == "listingsChanged"
-    assert client.get("/api/listings/1").json()["status"] == "interview"
-
-
-def test_api_patch_validation_and_404(client):
-    assert client.patch("/api/listings/1", json={"status": "bogus"}).status_code == 422
-    assert client.patch("/api/listings/99999", json={"status": "new"}).status_code == 404
-
-
-def test_api_scrape_runs(client):
-    runs = client.get("/api/scrape/runs").json()
-    assert len(runs) == 2
-    assert runs[0]["id"] in (1, 2)
-    detail = client.get(f"/api/scrape/runs/{runs[0]['id']}")
-    assert detail.status_code == 200
-    assert "sources" in detail.json() and "logs" in detail.json()
-    assert client.get("/api/scrape/runs/99999").status_code == 404
-
-
-def test_api_scrape_start_requires_enabled_source(client, config):
-    # config fixture has default sources with some enabled (youthside, pagewatcher);
-    # therefore the scrape proceeds and creates a run. Returns 202 Accepted.
-    before = {run["id"] for run in client.get("/api/scrape/runs").json()}
-    response = client.post("/api/scrape")
-    assert response.status_code == 202
-    after = {run["id"] for run in client.get("/api/scrape/runs").json()}
-    # With default config having youthside+pagewatcher enabled, a run is created.
-    assert len(after) > len(before)  # at least one new run was spawned
-
-def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
-    """POST /api/scrape creates a run row and launches the CLI (never in-process)."""
+def test_scrape_button_starts_one_subprocess(config, monkeypatch):
+    """"Şimdi tara" creates a run row and launches the CLI (never in-process)."""
     from fastapi.testclient import TestClient
 
     from internhunt.app import create_app
@@ -284,22 +233,18 @@ def test_api_scrape_start_spawns_subprocess(config, monkeypatch):
     monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", fake_spawn)
 
     with TestClient(create_app(cfg), base_url="http://127.0.0.1") as scrape_client:
-        response = scrape_client.post("/api/scrape")
-        assert response.status_code == 202
-        data = response.json()
-        assert data["status"] == "running"
-        run_id = data["run_id"]
-        assert spawned == [(run_id, "manual")]
+        db = scrape_client.app.state.db
+        assert scrape_client.post("/scrape").status_code == 200
+        run = db.get_running_run()
+        assert spawned == [(run["id"], "manual")]
+        logs = db.get_scrape_run(run["id"])["logs"]
+        assert any(f"pid {os.getpid()}" in log["message"] for log in logs)
 
-        run = scrape_client.get(f"/api/scrape/runs/{run_id}").json()
-        assert run["status"] == "running"
-        assert any(f"pid {os.getpid()}" in log["message"] for log in run["logs"])
-
-        # A second start while one is running -> 409 with the active run id.
-        again = scrape_client.post("/api/scrape")
+        # A second start while one is running is refused and names the active run.
+        again = scrape_client.post("/scrape")
         assert again.status_code == 409
-        assert again.json()["detail"]["run_id"] == run_id
-        assert spawned == [(run_id, "manual")]  # no second subprocess
+        assert f"#{run['id']}" in again.text
+        assert spawned == [(run["id"], "manual")]  # no second subprocess
 
 
 def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
@@ -330,7 +275,7 @@ def test_scrape_ui_button_spawns_and_panel_polls(config, monkeypatch):
         assert 'hx-trigger="every 3s"' in refresh.text
 
 
-def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
+def test_failed_scrape_start_is_explained(config, monkeypatch):
     from fastapi.testclient import TestClient
 
     from internhunt.app import create_app
@@ -343,31 +288,18 @@ def test_api_scrape_start_spawn_failure_is_500(config, monkeypatch):
     monkeypatch.setattr("internhunt.scrape.spawn_scrape_process", boom)
 
     with TestClient(create_app(cfg), base_url="http://127.0.0.1") as scrape_client:
-        response = scrape_client.post("/api/scrape")
-        assert response.status_code == 500
-        assert "cannot fork" in response.json()["detail"]
+        assert "cannot fork" in scrape_client.post("/scrape").text
         # The run row must not stay 'running' forever.
-        runs = scrape_client.get("/api/scrape/runs").json()
-        assert runs[0]["status"] == "failed"
+        assert scrape_client.app.state.db.list_scrape_runs()[0]["status"] == "failed"
 
 
-def test_api_config_redacts_password():
-    # Test that auth password is redacted from config API when configured
-    from fastapi.testclient import TestClient
-
-    cfg = replace(
-        default_config(),
-        auth_password="s3cret",
+def test_settings_page_never_shows_the_password():
+    client = TestClient(
+        create_app(replace(default_config(), auth_password="s3cret")), base_url="http://127.0.0.1"
     )
-    app = create_app(cfg)
-    client = TestClient(app, base_url="http://127.0.0.1")
-    # The password gate is on, so the request has to carry the password.
-    response = client.get("/api/config", auth=("anyone", "s3cret"))
+    response = client.get("/settings", auth=("anyone", "s3cret"))
     assert response.status_code == 200
-    data = response.json()
-    assert data["auth_configured"] is True
     assert "s3cret" not in response.text
-    assert data["catch_up_hours"] == 20
 
 
 def test_api_health(client):
@@ -376,21 +308,9 @@ def test_api_health(client):
     assert data["listings"] >= 10
 
 
-def test_openapi_documents_everything(client):
-    spec = client.get("/openapi.json").json()
-    for path in (
-        "/api/listings",
-        "/api/listings/export",
-        "/api/listings/{listing_id}",
-        "/api/scrape/runs",
-        "/api/scrape/runs/{run_id}",
-        "/api/scrape",
-        "/api/config",
-        "/api/health",
-    ):
-        assert path in spec["paths"], f"missing {path}"
-    assert "patch" in spec["paths"]["/api/listings/{listing_id}"]
-    assert spec["info"]["title"] == "InternHunt API"
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/api/listings", "/api/config"])
+def test_there_is_no_json_api(client, path):
+    assert client.get(path).status_code == 404
 
 
 def test_csv_export_of_filtered_view(client):
@@ -404,39 +324,6 @@ def test_csv_export_of_filtered_view(client):
     assert lines[0].startswith("id,kind,title,company")
     assert len(lines) > 1
     assert all("expired" not in line for line in lines[1:])
-
-
-def test_api_clear_scrape_logs(client):
-    # The fixture seeds demo data with 2 runs
-    db = client.app.state.db
-    initial_runs = len(db.list_scrape_runs())
-    assert initial_runs == 2  # from seed_demo
-
-    response = client.post("/api/scrape/logs/clear")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["deleted"] == 1
-    assert data["keep"] == 0
-
-    # The last completed run stays: startup catch-up needs its time.
-    remaining = db.list_scrape_runs()
-    assert [run["status"] in ("success", "partial") for run in remaining] == [True]
-
-
-def test_api_clear_scrape_logs_keep_latest(client):
-    db = client.app.state.db
-    # Seed adds 2 runs; add 1 more
-    db.insert_scrape_run("manual", "success", "2026-01-03T00:00:00+00:00")
-    assert len(db.list_scrape_runs()) == 3
-
-    response = client.post("/api/scrape/logs/clear?keep=2")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["deleted"] == 1
-    assert data["keep"] == 2
-
-    remaining = db.list_scrape_runs()
-    assert len(remaining) == 2
 
 
 def test_scrape_page_shows_clear_logs_button(client):
@@ -641,17 +528,17 @@ def test_refused_start_touches_nothing(config):
 # --- with a password: everything but the public files needs it
 
 
-@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+@pytest.mark.parametrize("path", ["/listings", "/api/health"])
 def test_password_set_rejects_requests_without_credentials(secured_client, path):
     response = secured_client.get(path)
     assert response.status_code == 401
     assert response.headers["www-authenticate"].startswith("Basic ")
     # Only the challenge: neither page content nor configuration leaks.
     assert "Makine" not in response.text
-    assert "catch_up_hours" not in response.text
+    assert "db_path" not in response.text
 
 
-@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+@pytest.mark.parametrize("path", ["/listings", "/api/health"])
 def test_password_set_accepts_valid_credentials(secured_client, path):
     assert secured_client.get(path, auth=("anyone", PASSWORD)).status_code == 200
 
@@ -677,7 +564,7 @@ def test_password_set_accepts_valid_credentials(secured_client, path):
     ],
 )
 def test_password_set_rejects_bad_credentials(secured_client, headers):
-    response = secured_client.get("/api/config", headers=headers)
+    response = secured_client.get("/api/health", headers=headers)
     assert response.status_code == 401  # a 401, never a 500
 
 
@@ -690,12 +577,12 @@ def test_only_the_password_is_checked_not_the_username(secured_client):
 def test_password_may_contain_colons_and_non_ascii_characters(config):
     password = "şifre:İğ:1"
     with TestClient(create_app(replace(config, auth_password=password))) as client:
-        assert client.get("/api/config", headers=_basic(password)).status_code == 200
-        assert client.get("/api/config", headers=_basic("şifre")).status_code == 401
+        assert client.get("/api/health", headers=_basic(password)).status_code == 200
+        assert client.get("/api/health", headers=_basic("şifre")).status_code == 401
 
 
 def test_api_401_is_json_and_page_401_is_text(secured_client):
-    api = secured_client.get("/api/listings")
+    api = secured_client.get("/api/health")
     assert api.headers["content-type"].startswith("application/json")
     assert api.json() == {"detail": "Not authenticated"}
     page = secured_client.get("/listings")
@@ -748,27 +635,18 @@ def test_the_public_static_prefix_cannot_be_walked_out_of(secured_app):
         )
         return next(m["status"] for m in sent if m["type"] == "http.response.start")
 
-    for path in ("/static/../api/config", "/static/./../api/config", "/static/../listings"):
+    for path in ("/static/../api/health", "/static/./../api/health", "/static/../listings"):
         assert asyncio.run(status_of(path)) == 404, path
 
 
 def _every_route(app) -> set[tuple[str, str]]:
-    """(method, path) of every route: the app's own (UI, docs) plus every API operation.
-
-    The API router is nested, so its routes come from the OpenAPI schema rather than
-    from `app.routes`, whose shape for included routers is FastAPI-internal.
-    """
-    found = set()
-    for route in app.routes:
-        if hasattr(route, "path") and getattr(route, "methods", None):
-            found.update((method, route.path) for method in route.methods if method != "HEAD")
-    for path, operations in app.openapi()["paths"].items():
-        found.update(
-            (method.upper(), path)
-            for method in operations
-            if method in ("get", "post", "put", "patch", "delete")
-        )
-    return found
+    """(method, path) of every route."""
+    return {
+        (method, route.path)
+        for route in app.routes
+        for method in getattr(route, "methods", None) or ()
+        if method != "HEAD"
+    }
 
 
 def test_every_route_is_behind_the_password(secured_app):
@@ -778,10 +656,10 @@ def test_every_route_is_behind_the_password(secured_app):
         for method, path in _every_route(secured_app)
         if not is_exempt(path)
     }
-    # The walk must really cover the UI, the JSON API and the docs, not an empty set.
+    # The walk must really cover the pages, their actions and /api, not an empty set.
     paths = {path for _, path in routes}
-    assert {"/listings", "/api/listings", "/api/scrape", "/docs", "/openapi.json"} <= paths
-    assert len(routes) >= 20
+    assert {"/listings", "/listings/1/notes", "/scrape", "/api/health", "/api/listings/export"} <= paths
+    assert len(routes) >= 15
 
     with TestClient(secured_app) as client:
         for method, path in sorted(routes):
@@ -794,12 +672,8 @@ def test_unauthenticated_writes_are_rejected_and_change_nothing(secured_client):
     runs_before = len(db.list_scrape_runs())
     listing_before = db.get_listing(1)
 
-    assert secured_client.post("/api/scrape").status_code == 401
-    assert secured_client.post("/api/scrape/logs/clear").status_code == 401
-    assert (
-        secured_client.patch("/api/listings/1", json={"status": "applied", "notes": "x"}).status_code
-        == 401
-    )
+    assert secured_client.post("/scrape").status_code == 401
+    assert secured_client.post("/scrape/logs/clear").status_code == 401
     assert secured_client.post("/listings/1/status", data={"status": "applied"}).status_code == 401
     assert secured_client.post("/listings/1/notes", data={"notes": "x"}).status_code == 401
 
@@ -809,21 +683,17 @@ def test_unauthenticated_writes_are_rejected_and_change_nothing(secured_client):
 
 def test_authenticated_writes_still_work(secured_client):
     auth = ("anyone", PASSWORD)
-    patched = secured_client.patch("/api/listings/1", json={"status": "applied"}, auth=auth)
-    assert patched.status_code == 200
-    assert secured_client.get("/api/listings/1", auth=auth).json()["status"] == "applied"
-
     form = secured_client.post(
         "/listings/1/notes", data={"notes": "ARA"}, headers={"HX-Request": "true"}, auth=auth
     )
     assert form.status_code == 200
-    assert secured_client.get("/api/listings/1", auth=auth).json()["notes"] == "ARA"
+    assert secured_client.app.state.db.get_listing(1)["notes"] == "ARA"
 
 
 # --- no password on loopback: open, as before
 
 
-@pytest.mark.parametrize("path", ["/listings", "/api/config"])
+@pytest.mark.parametrize("path", ["/listings", "/api/health"])
 def test_no_password_on_loopback_stays_open(client, path):
     assert client.app.state.config.auth_password is None
     assert client.app.state.config.host == "127.0.0.1"
@@ -831,7 +701,7 @@ def test_no_password_on_loopback_stays_open(client, path):
 
 
 def test_no_password_ignores_a_credentials_header(client):
-    assert client.get("/api/config", headers=_basic("whatever")).status_code == 200
+    assert client.get("/api/health", headers=_basic("whatever")).status_code == 200
 
 def test_listings_responses_are_not_cached(client):
     # Page and fragment share a URL: a cached fragment would show up on Back.

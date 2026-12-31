@@ -1,7 +1,7 @@
 """Add-listing-by-URL fallback.
 
 Fetches a single pasted job URL and turns it into a Listing without inventing
-missing fields. Used by both the JSON API and the UI form.
+missing fields.
 
 Supported:
 - LinkedIn public job URLs, also when copied from a job list (`?currentJobId=N`)

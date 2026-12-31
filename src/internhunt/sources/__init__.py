@@ -30,7 +30,7 @@ SOURCE_LABELS: dict[str, str] = {
 
 # Every known source is enabled unless config.yaml says otherwise - except
 # sources with ToS/robots uncertainty or explicit restrictions ship disabled and
-# must be enabled knowingly (see AGENTS.md).
+# must be enabled knowingly (see NOTES.md here).
 # Disabled by default: youthall (ToS prohibits scraping), kariyernet (WAF/terms
 # unverifiable), linkedin (robots/UA prohibit scraping), anbean (terms 404 /
 # unverifiable), kampusum (content-signal restrictions; terms no explicit

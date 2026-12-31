@@ -3,13 +3,8 @@
 Registers (or removes) a daily Windows Task Scheduler job that runs an InternHunt scrape.
 
 .DESCRIPTION
-Two ways to run the scrape:
-
-  * From the project checkout (default):   uv run python -m internhunt scrape
-    Needs uv on PATH and the project folder this script lives in.
-
-  * From the portable build (-ExePath):     internhunt.exe scrape
-    The exe reads config.yaml and data\ from the folder it sits in.
+The task runs `uv run python -m internhunt scrape` in the project folder this
+script lives in, and needs uv on PATH.
 
 The task runs as you, only while you are logged on, and needs no elevation.
 If the PC was off at the scheduled time it runs as soon as possible afterwards
@@ -19,9 +14,6 @@ and it also runs on battery. Progress and errors show up in the scrape history
 
 .PARAMETER RunTime
 Time of day, 24-hour HH:mm. Default 09:00.
-
-.PARAMETER ExePath
-Path to internhunt.exe. Omit it to use `uv run` from this checkout.
 
 .PARAMETER TaskName
 Default InternHunt-Scrape. Registering again under the same name replaces the task.
@@ -33,7 +25,7 @@ Remove the task and exit.
 .\scripts\register_task.ps1
 
 .EXAMPLE
-.\scripts\register_task.ps1 -RunTime 07:30 -ExePath C:\Tools\InternHunt\internhunt.exe
+.\scripts\register_task.ps1 -RunTime 07:30
 
 .EXAMPLE
 .\scripts\register_task.ps1 -Unregister
@@ -42,7 +34,6 @@ Remove the task and exit.
 param(
     [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')]
     [string]$RunTime = "09:00",
-    [string]$ExePath,
     [string]$TaskName = "InternHunt-Scrape",
     [switch]$Unregister
 )
@@ -59,29 +50,15 @@ if ($Unregister) {
     return
 }
 
-# What to run, and from where. The working directory matters: the exe and `uv run`
-# both look for config.yaml / pyproject.toml relative to it, and a scheduled task
-# would otherwise start in C:\Windows\System32.
-if ($ExePath) {
-    if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
-        throw "internhunt.exe not found: $ExePath"
-    }
-    $execute = (Resolve-Path -LiteralPath $ExePath).ProviderPath
-    $workingDirectory = Split-Path -Parent $execute
-    $arguments = "scrape --triggered-by scheduled"
-} else {
-    $projectRoot = Split-Path -Parent $PSScriptRoot
-    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot "pyproject.toml"))) {
-        throw "No pyproject.toml in $projectRoot. Run this script from the project checkout, or pass -ExePath to schedule internhunt.exe."
-    }
-    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $uv) {
-        throw "uv was not found on PATH (https://docs.astral.sh/uv/). Install it, or pass -ExePath to schedule internhunt.exe."
-    }
-    $execute = $uv.Source
-    $workingDirectory = $projectRoot
-    $arguments = "run python -m internhunt scrape --triggered-by scheduled"
+# The working directory matters: a scheduled task would otherwise start in
+# C:\Windows\System32, where uv finds no project.
+$workingDirectory = Split-Path -Parent $PSScriptRoot
+$uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $uv) {
+    throw "uv was not found on PATH. Install it first: https://docs.astral.sh/uv/"
 }
+$execute = $uv.Source
+$arguments = "run python -m internhunt scrape --triggered-by scheduled"
 
 $action = New-ScheduledTaskAction -Execute $execute -Argument $arguments -WorkingDirectory $workingDirectory
 $trigger = New-ScheduledTaskTrigger -Daily -At $RunTime
