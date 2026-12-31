@@ -1,7 +1,7 @@
 [project]
 name = "internhunt"
 version = "0.2.1"
-description = "Personal internship finder: scrapes Turkish and international boards, stores listings in SQLite, serves a web UI + JSON API."
+description = "Personal internship finder: scrapes Turkish and international boards, stores listings in SQLite, serves a web UI."
 readme = "README.md"
 authors = [
     { name = "ata tasdemir", email = "tasdemirata2006@gmail.com" }
@@ -25,9 +25,6 @@ requires = ["uv_build>=0.13.12,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
-build = [
-    "pyinstaller>=6.9",
-]
 dev = [
     "httpx2>=2.17.0",
     "pytest>=9.2.0",

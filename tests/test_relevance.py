@@ -1,4 +1,4 @@
-"""Relevance scoring/filtering (relevance.py) and how the UI/API use it.
+"""Relevance scoring/filtering (relevance.py) and how the pages use it.
 
 The titles below are real listings from a live database (Dec 2026).
 """
@@ -9,11 +9,12 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import QueryParams
 
 from internhunt.app import create_app
 from internhunt.config import load_config
-from internhunt.db import Database
-from internhunt.relevance import RelevanceRules, annotate, fold, score
+from internhunt.db import Database, parse_listing_filters
+from internhunt.relevance import RelevanceRules, annotate, fold, query_listings, score
 
 RULES = RelevanceRules()
 
@@ -118,23 +119,27 @@ def _client_with(tmp_path, titles: list[str]):
     return TestClient(create_app(cfg), base_url="http://127.0.0.1")
 
 
-def test_api_hides_irrelevant_by_default(tmp_path):
+def _query(client, **filters):
+    return query_listings(client.app.state.db, RelevanceRules(), {**parse_listing_filters(QueryParams()), **filters})
+
+
+def test_irrelevant_listings_are_hidden_by_default(tmp_path):
     with _client_with(tmp_path, ["Stajyer Makine Mühendisi", "Marketing Intern"]) as client:
-        data = client.get("/api/listings").json()
-        assert [item["title"] for item in data["items"]] == ["Stajyer Makine Mühendisi"]
-        assert data["hidden"] == 1
-        assert data["items"][0]["relevance"] >= 2
+        listings, hidden = _query(client)
+        assert [item["title"] for item in listings] == ["Stajyer Makine Mühendisi"]
+        assert hidden == 1
+        assert listings[0]["relevance"] >= 2
 
-        everything = client.get("/api/listings", params={"show_irrelevant": "true"}).json()
-        assert everything["total"] == 2 and everything["hidden"] == 0
+        everything, hidden = _query(client, show_irrelevant=True)
+        assert (len(everything), hidden) == (2, 0)
 
 
-def test_api_sorts_by_relevance(tmp_path):
+def test_sort_by_relevance(tmp_path):
     titles = ["Supply Management Intern", "Stajyer Makine Mühendisi", "Quality Intern"]
     with _client_with(tmp_path, titles) as client:
-        items = client.get("/api/listings", params={"sort": "relevance"}).json()["items"]
-        assert [item["title"] for item in items][0] == "Stajyer Makine Mühendisi"
-        assert items[-1]["title"] == "Supply Management Intern"
+        listings, _hidden = _query(client, sort="relevance")
+        assert listings[0]["title"] == "Stajyer Makine Mühendisi"
+        assert listings[-1]["title"] == "Supply Management Intern"
 
 
 def test_ui_shows_hidden_count_and_toggle(tmp_path):

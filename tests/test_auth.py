@@ -132,8 +132,8 @@ def test_public_paths(path):
     [
         "/",
         "/listings",
-        "/api/config",
-        "/api/listings",
+        "/api/health",
+        "/api/listings/export",
         "/docs",
         "/openapi.json",
         "/static",  # no trailing slash: that is a redirect to the mount, not a file

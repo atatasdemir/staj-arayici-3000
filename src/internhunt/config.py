@@ -18,7 +18,6 @@ from __future__ import annotations
 import difflib
 import json
 import os
-import sys
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -46,18 +45,6 @@ DEFAULT_KEYWORDS: list[str] = [
 DEFAULT_CITIES: list[str] = ["İstanbul", "Kocaeli", "Bursa", "İzmir", "Sakarya", "Ankara"]
 
 
-def is_frozen() -> bool:
-    """True when running as the PyInstaller-built executable."""
-    return getattr(sys, "frozen", False)
-
-
-def assets_dir() -> Path:
-    """Directory holding the read-only files shipped with the app (templates/, static/)."""
-    if is_frozen():
-        return Path(sys._MEIPASS) / "internhunt"
-    return PACKAGE_DIR
-
-
 def project_root() -> Path:
     """The directory containing pyproject.toml (falls back to the current directory)."""
     for parent in PACKAGE_DIR.parents:
@@ -69,35 +56,13 @@ def project_root() -> Path:
 def runtime_dir() -> Path:
     """Base directory for config.yaml, data/ and relative DB paths.
 
-    Frozen: the folder containing the .exe, whatever the working directory.
-    Unfrozen: the working directory if it has a config.yaml, else the project
-    root - so running from a subfolder or from cron still finds the same database.
+    The working directory if it has a config.yaml, else the project root - so
+    running from a subfolder still finds the same database.
     """
-    if is_frozen():
-        return Path(sys.executable).resolve().parent
     cwd = Path.cwd()
     if (cwd / "config.yaml").is_file():
         return cwd
     return project_root()
-
-
-def ensure_config_file() -> None:
-    """Frozen only: put the bundled default config.yaml next to the .exe if there is none."""
-    if not is_frozen() or _env("INTERNHUNT_CONFIG"):
-        return
-    target = runtime_dir() / "config.yaml"
-    if target.exists():
-        return
-    try:
-        content = (assets_dir() / "config.example.yaml").read_bytes()
-        with target.open("xb") as file:
-            file.write(content)
-    except FileExistsError:
-        pass  # another instance created it first
-    except OSError as exc:
-        print(f"warning: could not create {target}, using built-in defaults ({exc})")
-    else:
-        print(f"Created {target}")
 
 
 @dataclass(frozen=True)

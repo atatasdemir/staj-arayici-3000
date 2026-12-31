@@ -1,0 +1,78 @@
+# The app runs on a Windows PC, so its tests and its starter run on Windows here.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "tests/**"
+      - "InternHunt.cmd"
+      - "config.yaml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/windows.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "scripts/**"
+      - "tests/**"
+      - "InternHunt.cmd"
+      - "config.yaml"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Run tests
+        run: uv run --locked pytest
+
+      - name: Double-click the starter in a folder that is one update behind
+        env:
+          INTERNHUNT_PORT: "8123"
+          INTERNHUNT_CATCH_UP_HOURS: "100000"
+          INTERNHUNT_NO_PAUSE: "1"
+        run: |
+          $published = Join-Path $env:RUNNER_TEMP "published"
+          $folder = Join-Path $env:RUNNER_TEMP "my folder"
+          git clone --quiet . $published
+          git -C $published checkout --quiet -B main
+          git clone --quiet --branch main $published $folder
+          Set-Content "$published\update.txt" "new"
+          git -C $published add update.txt
+          git -C $published -c user.name=ci -c user.email=ci@example.com commit --quiet -m "An update"
+
+          $base = "http://127.0.0.1:8123"
+          $app = Start-Process "$folder\InternHunt.cmd" -PassThru
+          try {
+            # -MaximumRetryCount does not retry a refused connection, only HTTP errors.
+            $health = $null
+            foreach ($attempt in 1..90) {
+              if ($app.HasExited) { throw "the starter stopped with code $($app.ExitCode)" }
+              try { $health = Invoke-RestMethod "$base/api/health"; break } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $health) { throw "the app did not answer" }
+            if (-not (Test-Path "$folder\update.txt")) { throw "the update was not pulled" }
+            if (-not (Test-Path "$folder\data\internhunt.db")) { throw "the database is not in the project folder" }
+            foreach ($path in "/", "/scrape", "/settings", "/static/app.css") {
+              Write-Host "$path -> $((Invoke-WebRequest "$base$path").StatusCode)"
+            }
+
+            $second = Start-Process "$folder\InternHunt.cmd" -PassThru
+            if (-not $second.WaitForExit(60000)) { throw "a second start did not stop by itself" }
+            if ($second.ExitCode -ne 0) { throw "a second start ended with code $($second.ExitCode)" }
+          } finally {
+            taskkill /PID $app.Id /T /F
+          }

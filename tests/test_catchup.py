@@ -224,21 +224,21 @@ def test_live_run_keeps_scrape_button_disabled(cfg, db, spawned):
     assert "disabled" in button
 
 
-@pytest.mark.parametrize("path", ["/scrape/logs/clear", "/api/scrape/logs/clear"])
-def test_clear_history_removes_orphaned_runs_but_not_live_ones(cfg, db, spawned, path):
+def test_clear_history_removes_orphaned_runs_but_not_live_ones(cfg, db, spawned):
     with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         orphan_id = add_running(db, DEAD_PID)
         live_id = add_running(db, LIVE_PID)
-        assert client.post(path).status_code == 200
+        assert client.post("/scrape/logs/clear").status_code == 200
 
     assert db.get_scrape_run(orphan_id) is None
     assert db.get_scrape_run(live_id)["status"] == "running"
 
 
-def test_api_status_poll_reaps_orphaned_run(cfg, db, spawned):
+def test_status_poll_reaps_orphaned_run(cfg, db, spawned):
     with TestClient(create_app(cfg), base_url="http://127.0.0.1") as client:
         run_id = add_running(db, DEAD_PID)
-        assert client.get(f"/api/scrape/runs/{run_id}").json()["status"] == "failed"
+        client.get("/scrape/refresh")
+    assert db.get_scrape_run(run_id)["status"] == "failed"
 
 
 # ------------------------------------------------------------ reaping rules

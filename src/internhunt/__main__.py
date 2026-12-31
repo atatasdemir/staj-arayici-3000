@@ -1,7 +1,8 @@
 """Command line entry point: `python -m internhunt [serve|scrape|seed-demo]`.
 
-- `serve`   run the web UI + JSON API (default when no command is given; the
-             frozen .exe also opens a browser in that case, unless --no-browser).
+- `serve`   run the web UI (default when no command is given); --open also
+             opens it in the browser.
+- `open`    open the page of the copy that is already running, if there is one.
 - `scrape`  THE single scraping entry point; the web "Scrape now" button
              launches this command as a separate subprocess and watches SQLite.
 - `seed-demo`  manually insert the milestone-1 demo data (development only;
@@ -73,22 +74,11 @@ def _running_copy_db(host: str, port: int) -> str | None:
         return None
 
 
-def _exit_with_message(message: str, *, pause: bool, code: int = 1) -> None:
-    """Print why the app does not start. `pause` keeps a double-clicked window open."""
-    print(message)
-    if pause:
-        try:
-            input("Kapatmak için Enter'a bas...")
-        except EOFError:
-            pass
-    sys.exit(code)
-
-
-def _exit_if_port_taken(host: str, port: int, db_path: Path, *, double_clicked: bool) -> None:
+def _exit_if_port_taken(host: str, port: int, db_path: Path, *, open_page: bool) -> None:
     """Stop before the app opens its database or starts a scrape.
 
-    Two copies (this checkout and the .exe) have separate databases. Without this
-    check the second one showed the first one's page and scraped into its own.
+    Two project folders have separate databases. Without this check the second
+    copy showed the first one's page and scraped into its own database.
     """
     if not _something_answers(host, port):
         return
@@ -96,11 +86,11 @@ def _exit_if_port_taken(host: str, port: int, db_path: Path, *, double_clicked: 
     running_db = _running_copy_db(host, port)
     if running_db is not None and Path(running_db) == db_path:
         print(f"InternHunt zaten açık: {url}")
-        if double_clicked:
+        if open_page:
             webbrowser.open(url)
         sys.exit(0)
     if running_db is not None:
-        reason = (
+        print(
             f"{url} adresinde başka bir InternHunt kopyası çalışıyor.\n"
             f"  Çalışan kopyanın veritabanı: {running_db}\n"
             f"  Bu kopyanın veritabanı:      {db_path}\n"
@@ -108,12 +98,12 @@ def _exit_if_port_taken(host: str, port: int, db_path: Path, *, double_clicked: 
             "dosyalarına aynı tam db_path yolunu yaz."
         )
     else:
-        reason = (
+        print(
             f"{port} numaralı port kullanımda; başka bir program veya parolalı bir "
             "InternHunt çalışıyor olabilir.\n"
             "Onu kapat ya da config.yaml içindeki port ayarını değiştir."
         )
-    _exit_with_message(reason, pause=double_clicked)
+    sys.exit(1)
 
 
 def _open_browser_when_ready(port: int) -> None:
@@ -127,20 +117,18 @@ def build_parser() -> argparse.ArgumentParser:
         prog="internhunt",
         description="InternHunt - personal internship finder",
     )
-    parser.add_argument(
-        "--no-browser",
-        action="store_true",
-        help="do not open a browser when the .exe is started without a command",
-    )
     # No command means `serve`, which reads these.
-    parser.set_defaults(host=None, port=None)
+    parser.set_defaults(host=None, port=None, open=False)
     subparsers = parser.add_subparsers(dest="command")
 
-    serve = subparsers.add_parser(
-        "serve", help="run the web UI + JSON API (default)"
-    )
+    serve = subparsers.add_parser("serve", help="run the web UI (default)")
     serve.add_argument("--host", default=None, help="override config host")
     serve.add_argument("--port", type=int, default=None, help="override config port")
+    serve.add_argument("--open", action="store_true", help="open the page in the browser")
+
+    subparsers.add_parser(
+        "open", help="open the page of the running app; exit code 1 if it is not running"
+    )
 
     scrape = subparsers.add_parser(
         "scrape", help="run enabled source adapters (the single scrape entry point)"
@@ -235,6 +223,16 @@ def cmd_scrape(args: argparse.Namespace) -> int:
     return {"success": 0, "partial": 1}.get(run["status"], 2)
 
 
+def cmd_open(host: str, port: int, db_path: Path) -> int:
+    """For the starter: an app that is running must not be updated under its feet."""
+    running_db = _running_copy_db(host, port) if _something_answers(host, port) else None
+    if running_db is None or Path(running_db) != db_path:
+        return 1
+    print("InternHunt zaten açık.")
+    webbrowser.open(f"http://{_local_address(host)}:{port}")
+    return 0
+
+
 def cmd_seed_demo() -> int:
     from internhunt.config import load_config
     from internhunt.db import Database
@@ -257,15 +255,15 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    from internhunt.config import ensure_config_file, is_frozen, load_config
-
-    ensure_config_file()
-    double_clicked = is_frozen() and args.command is None
+    from internhunt.config import load_config
 
     try:
         cfg = load_config()
     except (ValueError, FileNotFoundError) as exc:
-        _exit_with_message(f"Ayarlar okunamadı: {exc}", pause=double_clicked, code=2)
+        print(f"Ayarlar okunamadı: {exc}")
+        sys.exit(2)
+    if args.command == "open":
+        sys.exit(cmd_open(cfg.host, cfg.port, cfg.db_path))
     for warning in cfg.warnings:
         print(f"Uyarı: {warning}")
 
@@ -282,7 +280,7 @@ def main() -> None:
 
     host = args.host or cfg.host
     port = args.port or cfg.port
-    _exit_if_port_taken(host, port, cfg.db_path, double_clicked=double_clicked)
+    _exit_if_port_taken(host, port, cfg.db_path, open_page=args.open)
 
     from internhunt.app import create_app
 
@@ -294,9 +292,9 @@ def main() -> None:
     import uvicorn
 
     auth = "password required" if cfg.auth_password else "no password"
-    print(f"InternHunt {__version__} -> http://{host}:{port}  ({auth}; API docs: http://{host}:{port}/docs)")
+    print(f"InternHunt {__version__} -> http://{host}:{port}  ({auth})")
     print(f"Database: {cfg.db_path}")
-    if double_clicked and not args.no_browser:
+    if args.open:
         _open_browser_when_ready(port)
     uvicorn.run(app, host=host, port=port)
 

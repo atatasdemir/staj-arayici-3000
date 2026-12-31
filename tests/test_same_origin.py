@@ -22,7 +22,7 @@ def local(app):
 def test_change_from_another_page_is_refused(local, origin):
     response = local.post("/listings/1/notes", data={"notes": "x"}, headers={"Origin": origin})
     assert response.status_code == 403
-    assert local.get("/api/listings/1").json()["notes"] != "x"
+    assert local.app.state.db.get_listing(1)["notes"] != "x"
 
 
 @pytest.mark.parametrize("headers", [{}, {"Origin": HOME}])
@@ -36,21 +36,21 @@ def test_reading_with_a_foreign_origin_is_left_to_the_browser(local):
 
 @pytest.mark.parametrize("host", ["evil.test", "evil.test:8000", "192.168.1.5:8000"])
 def test_without_a_password_only_this_computer_is_served(local, host):
-    response = local.get("/api/listings", headers={"Host": host})
+    response = local.get("/api/health", headers={"Host": host})
     assert response.status_code == 403
     assert "INTERNHUNT_AUTH_PASSWORD" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1", "[::1]:8000"])
 def test_loopback_names_are_served(local, host):
-    assert local.get("/api/listings", headers={"Host": host}).status_code == 200
+    assert local.get("/api/health", headers={"Host": host}).status_code == 200
 
 
 def test_with_a_password_any_name_works_but_foreign_changes_do_not(config):
     app = create_app(replace(config, auth_password="s"))
     with TestClient(app, base_url="https://staj.example") as client:
         client.auth = ("", "s")
-        assert client.get("/api/listings").status_code == 200
+        assert client.get("/listings").status_code == 200
         form = {"data": {"notes": "x"}}
         assert client.post("/listings/1/notes", **form).status_code == 200
         foreign = client.post("/listings/1/notes", headers={"Origin": "https://evil.test"}, **form)
